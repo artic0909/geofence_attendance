@@ -13,19 +13,23 @@ class AttendanceController extends Controller
 {
     public function index(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+
         $adminId = auth()->id();
+        $todayStr = today()->toDateString();
 
         // Get admin's geofences
-        $geofences = Geofence::where('admin_id', $adminId)->get();
+        $geofences = Geofence::where('admin_id', $adminId)->get(['id', 'name']);
 
         // Stats (Unique employees count)
         $stats = [
             'total_employees' => User::where('role', 'employee')->where('admin_id', $adminId)->count(),
             'total_geofences' => Geofence::where('admin_id', $adminId)->count(),
             'today_attendances' => Attendance::where('admin_id', $adminId)
-                ->whereDate('date', today())
+                ->where('date', $todayStr)
+                ->distinct()
                 ->pluck('employee_id')
-                ->concat(OutsideAttendance::where('admin_id', $adminId)->whereDate('date', today())->pluck('employee_id'))
+                ->concat(OutsideAttendance::where('admin_id', $adminId)->where('date', $todayStr)->distinct()->pluck('employee_id'))
                 ->unique()
                 ->count(),
             'active_employees' => User::where('role', 'employee')->where('admin_id', $adminId)
@@ -33,24 +37,39 @@ class AttendanceController extends Controller
                 ->count(),
         ];
 
-        // Base query for Normal Attendance
-        $normalQuery = Attendance::with(['employee', 'geofence'])
-            ->where('admin_id', $adminId);
+        // Base query for Normal Attendance (exclude heavy app_usages column)
+        $normalQuery = Attendance::with([
+            'employee:id,admin_id,name,email,phone,employee_id,phone_used_restricted',
+            'geofence:id,name'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id', 'geofence_id',
+            'date', 'check_in', 'check_in_photo', 'check_out',
+            'check_out_photo', 'status'
+        ])
+        ->where('admin_id', $adminId);
 
-        // Base query for Outside Attendance
-        $outsideQuery = OutsideAttendance::with(['employee'])
-            ->where('admin_id', $adminId);
+        // Base query for Outside Attendance (exclude heavy app_usages column)
+        $outsideQuery = OutsideAttendance::with([
+            'employee:id,admin_id,name,email,phone,employee_id,phone_used_restricted'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id',
+            'date', 'check_in', 'check_in_photo', 'check_out',
+            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status'
+        ])
+        ->where('admin_id', $adminId);
 
         // Apply filters to both
         if ($request->filled('from_date') && $request->filled('to_date')) {
             $normalQuery->whereBetween('date', [$request->from_date, $request->to_date]);
             $outsideQuery->whereBetween('date', [$request->from_date, $request->to_date]);
         } elseif ($request->filled('from_date')) {
-            $normalQuery->whereDate('date', '>=', $request->from_date);
-            $outsideQuery->whereDate('date', '>=', $request->from_date);
+            $normalQuery->where('date', '>=', $request->from_date);
+            $outsideQuery->where('date', '>=', $request->from_date);
         } elseif ($request->filled('to_date')) {
-            $normalQuery->whereDate('date', '<=', $request->to_date);
-            $outsideQuery->whereDate('date', '<=', $request->to_date);
+            $normalQuery->where('date', '<=', $request->to_date);
+            $outsideQuery->where('date', '<=', $request->to_date);
         }
 
         if ($request->filled('employee_name')) {
@@ -77,7 +96,7 @@ class AttendanceController extends Controller
         $outsideRecords = $outsideQuery->get()->map(function($a) { $a->attendance_type = 'outside'; return $a; });
 
         $rawMerged = $normalRecords->concat($outsideRecords);
-        $merged = $this->groupAttendancesByEmployeeAndDate($rawMerged)
+        $merged = $this->groupAttendancesByEmployeeAndDate($rawMerged, false)
             ->sortByDesc('date')
             ->sortByDesc('check_in')
             ->values();
@@ -85,9 +104,14 @@ class AttendanceController extends Controller
         // Manual Pagination
         $perPageParam = $request->input('per_page', 20);
         $perPage = ($perPageParam === 'all' || $perPageParam == -1) ? max(1, $merged->count()) : (int)$perPageParam;
-        $page = $request->get('page', 1);
+        $page = (int) $request->get('page', 1);
+        $slicedItems = $merged->forPage($page, $perPage)->values();
+
+        // Load and aggregate app_usages only for the records shown on the current page
+        $this->hydrateAppUsagesForPage($slicedItems);
+
         $recent_attendances = new \Illuminate\Pagination\LengthAwarePaginator(
-            $merged->forPage($page, $perPage),
+            $slicedItems,
             $merged->count(),
             $perPage,
             $page,
@@ -99,26 +123,41 @@ class AttendanceController extends Controller
 
     public function export(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+
         $adminId = auth()->id();
 
         // Base query - Normal
-        $normalQuery = Attendance::with(['employee', 'geofence'])
-            ->where('admin_id', $adminId);
+        $normalQuery = Attendance::with([
+            'employee:id,admin_id,name,email',
+            'geofence:id,name'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id', 'geofence_id',
+            'date', 'check_in', 'check_out', 'status'
+        ])
+        ->where('admin_id', $adminId);
 
         // Base query - Outside
-        $outsideQuery = OutsideAttendance::with(['employee'])
-            ->where('admin_id', $adminId);
+        $outsideQuery = OutsideAttendance::with([
+            'employee:id,admin_id,name,email'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id',
+            'date', 'check_in', 'check_out', 'checkin_location', 'reason', 'status'
+        ])
+        ->where('admin_id', $adminId);
 
         // Filters
         if ($request->filled('from_date') && $request->filled('to_date')) {
             $normalQuery->whereBetween('date', [$request->from_date, $request->to_date]);
             $outsideQuery->whereBetween('date', [$request->from_date, $request->to_date]);
         } elseif ($request->filled('from_date')) {
-            $normalQuery->whereDate('date', '>=', $request->from_date);
-            $outsideQuery->whereDate('date', '>=', $request->from_date);
+            $normalQuery->where('date', '>=', $request->from_date);
+            $outsideQuery->where('date', '>=', $request->from_date);
         } elseif ($request->filled('to_date')) {
-            $normalQuery->whereDate('date', '<=', $request->to_date);
-            $outsideQuery->whereDate('date', '<=', $request->to_date);
+            $normalQuery->where('date', '<=', $request->to_date);
+            $outsideQuery->where('date', '<=', $request->to_date);
         }
 
         if ($request->filled('employee_name')) {
@@ -141,7 +180,7 @@ class AttendanceController extends Controller
         $rawAttendances = $normalQuery->get()->map(function($a){ $a->attendance_type = 'normal'; return $a; })
             ->concat($outsideQuery->get()->map(function($a){ $a->attendance_type = 'outside'; return $a; }));
 
-        $attendances = $this->groupAttendancesByEmployeeAndDate($rawAttendances)
+        $attendances = $this->groupAttendancesByEmployeeAndDate($rawAttendances, false)
             ->sortByDesc('date')
             ->sortByDesc('check_in')
             ->values();
@@ -379,18 +418,20 @@ class AttendanceController extends Controller
     public function todayAttedances(Request $request)
     {
         $adminId = auth()->id();
+        $todayStr = today()->toDateString();
 
         // Get only this admin's geofences
-        $geofences = Geofence::where('admin_id', $adminId)->get();
+        $geofences = Geofence::where('admin_id', $adminId)->get(['id', 'name']);
 
         // Stats for this admin only (Unique employees count)
         $stats = [
             'total_employees' => User::where('role', 'employee')->where('admin_id', $adminId)->count(),
             'total_geofences' => Geofence::where('admin_id', $adminId)->count(),
             'today_attendances' => Attendance::where('admin_id', $adminId)
-                ->whereDate('date', today())
+                ->where('date', $todayStr)
+                ->distinct()
                 ->pluck('employee_id')
-                ->concat(OutsideAttendance::where('admin_id', $adminId)->whereDate('date', today())->pluck('employee_id'))
+                ->concat(OutsideAttendance::where('admin_id', $adminId)->where('date', $todayStr)->distinct()->pluck('employee_id'))
                 ->unique()
                 ->count(),
             'active_employees' => User::where('role', 'employee')->where('admin_id', $adminId)
@@ -398,14 +439,29 @@ class AttendanceController extends Controller
                 ->count(),
         ];
 
-        // Queries for today
-        $normalQuery = Attendance::with(['employee', 'geofence'])
-            ->where('admin_id', $adminId)
-            ->whereDate('date', today());
+        // Queries for today (exclude heavy app_usages column initially)
+        $normalQuery = Attendance::with([
+            'employee:id,admin_id,name,email,phone,employee_id,phone_used_restricted',
+            'geofence:id,name'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id', 'geofence_id',
+            'date', 'check_in', 'check_in_photo', 'check_out',
+            'check_out_photo', 'status'
+        ])
+        ->where('admin_id', $adminId)
+        ->where('date', $todayStr);
 
-        $outsideQuery = OutsideAttendance::with(['employee'])
-            ->where('admin_id', $adminId)
-            ->whereDate('date', today());
+        $outsideQuery = OutsideAttendance::with([
+            'employee:id,admin_id,name,email,phone,employee_id,phone_used_restricted'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id',
+            'date', 'check_in', 'check_in_photo', 'check_out',
+            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status'
+        ])
+        ->where('admin_id', $adminId)
+        ->where('date', $todayStr);
 
         if ($request->filled('geofence')) {
             if ($request->geofence === 'outside') {
@@ -428,15 +484,20 @@ class AttendanceController extends Controller
         $rawMerged = $normalQuery->get()->map(function($a){ $a->attendance_type = 'normal'; return $a; })
             ->concat($outsideQuery->get()->map(function($a){ $a->attendance_type = 'outside'; return $a; }));
 
-        $merged = $this->groupAttendancesByEmployeeAndDate($rawMerged)
+        $merged = $this->groupAttendancesByEmployeeAndDate($rawMerged, false)
             ->sortByDesc('check_in')
             ->values();
 
         $perPageParam = $request->input('per_page', 20);
         $perPage = ($perPageParam === 'all' || $perPageParam == -1) ? max(1, $merged->count()) : (int)$perPageParam;
-        $page = $request->get('page', 1);
+        $page = (int) $request->get('page', 1);
+        $slicedItems = $merged->forPage($page, $perPage)->values();
+
+        // Load and aggregate app_usages only for the records shown on the current page
+        $this->hydrateAppUsagesForPage($slicedItems);
+
         $recent_attendances = new \Illuminate\Pagination\LengthAwarePaginator(
-            $merged->forPage($page, $perPage),
+            $slicedItems,
             $merged->count(),
             $perPage,
             $page,
@@ -495,21 +556,35 @@ class AttendanceController extends Controller
     public function todayExport(Request $request)
     {
         $adminId = auth()->id();
+        $todayStr = today()->toDateString();
 
         // Base query - Normal
-        $normalRecords = Attendance::with(['employee', 'geofence'])
-            ->where('admin_id', $adminId)
-            ->whereDate('date', today())
-            ->get()->map(function($a){ $a->attendance_type = 'normal'; return $a; });
+        $normalRecords = Attendance::with([
+            'employee:id,admin_id,name,email',
+            'geofence:id,name'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id', 'geofence_id',
+            'date', 'check_in', 'check_out', 'status'
+        ])
+        ->where('admin_id', $adminId)
+        ->where('date', $todayStr)
+        ->get()->map(function($a){ $a->attendance_type = 'normal'; return $a; });
 
         // Base query - Outside
-        $outsideRecords = OutsideAttendance::with(['employee'])
-            ->where('admin_id', $adminId)
-            ->whereDate('date', today())
-            ->get()->map(function($a){ $a->attendance_type = 'outside'; return $a; });
+        $outsideRecords = OutsideAttendance::with([
+            'employee:id,admin_id,name,email'
+        ])
+        ->select([
+            'id', 'admin_id', 'employee_id',
+            'date', 'check_in', 'check_out', 'checkin_location', 'reason', 'status'
+        ])
+        ->where('admin_id', $adminId)
+        ->where('date', $todayStr)
+        ->get()->map(function($a){ $a->attendance_type = 'outside'; return $a; });
 
         $rawAttendances = $normalRecords->concat($outsideRecords);
-        $attendances = $this->groupAttendancesByEmployeeAndDate($rawAttendances)
+        $attendances = $this->groupAttendancesByEmployeeAndDate($rawAttendances, false)
             ->sortByDesc('check_in')
             ->values();
 
@@ -671,12 +746,12 @@ class AttendanceController extends Controller
     /**
      * Group attendance records by employee and date, calculating cumulative duty hours.
      */
-    private function groupAttendancesByEmployeeAndDate($attendances)
+    private function groupAttendancesByEmployeeAndDate($attendances, $aggregateUsages = false)
     {
         return $attendances->groupBy(function ($att) {
             $dateStr = is_string($att->date) ? substr($att->date, 0, 10) : ($att->date ? $att->date->format('Y-m-d') : 'unknown');
             return $att->employee_id . '_' . $dateStr;
-        })->map(function ($group) {
+        })->map(function ($group) use ($aggregateUsages) {
             $sorted = $group->sortBy(function ($att) {
                 return is_string($att->check_in) ? $att->check_in : ($att->check_in ? $att->check_in->toDateTimeString() : '00:00:00');
             })->values();
@@ -697,10 +772,12 @@ class AttendanceController extends Controller
 
             foreach ($sorted as $att) {
                 if ($att->check_in && $att->check_out) {
-                    $cIn = \Carbon\Carbon::parse($att->check_in);
-                    $cOut = \Carbon\Carbon::parse($att->check_out);
-                    $totalWorkedSeconds += abs((int) round($cIn->diffInSeconds($cOut)));
-                    $hasCompletedSession = true;
+                    $inTime = is_numeric($att->check_in) ? (int)$att->check_in : strtotime((string)$att->check_in);
+                    $outTime = is_numeric($att->check_out) ? (int)$att->check_out : strtotime((string)$att->check_out);
+                    if ($inTime && $outTime) {
+                        $totalWorkedSeconds += abs($outTime - $inTime);
+                        $hasCompletedSession = true;
+                    }
                 } elseif ($att->check_in && !$att->check_out) {
                     $hasPendingCheckOut = true;
                 }
@@ -711,8 +788,6 @@ class AttendanceController extends Controller
             $secs = (int) ($totalWorkedSeconds % 60);
             $formattedTotalHours = sprintf('%02d:%02d:%02d', $hours, $mins, $secs);
 
-            $aggregatedAppUsages = $this->aggregateAppUsagesAcrossSessions($sorted);
-
             $merged = clone $lastSession;
             $merged->check_in = $earliestCheckIn;
             $merged->check_out = $latestCheckOut;
@@ -722,10 +797,54 @@ class AttendanceController extends Controller
             $merged->total_worked_seconds = $totalWorkedSeconds;
             $merged->punches_count = $sorted->count();
             $merged->sessions = $sorted;
-            $merged->app_usages = $aggregatedAppUsages;
+            $merged->app_usages = $aggregateUsages ? $this->aggregateAppUsagesAcrossSessions($sorted) : null;
 
             return $merged;
         })->values();
+    }
+
+    /**
+     * Efficiently loads and aggregates app_usages only for the paginated slice of attendances.
+     */
+    private function hydrateAppUsagesForPage($items)
+    {
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        $normalIds = [];
+        $outsideIds = [];
+
+        foreach ($items as $item) {
+            $sessions = !empty($item->sessions) ? $item->sessions : collect([$item]);
+            foreach ($sessions as $session) {
+                if (($session->attendance_type ?? 'normal') === 'outside') {
+                    $outsideIds[] = $session->id;
+                } else {
+                    $normalIds[] = $session->id;
+                }
+            }
+        }
+
+        $normalUsages = !empty($normalIds)
+            ? Attendance::whereIn('id', array_unique($normalIds))->whereNotNull('app_usages')->pluck('app_usages', 'id')
+            : collect();
+
+        $outsideUsages = !empty($outsideIds)
+            ? OutsideAttendance::whereIn('id', array_unique($outsideIds))->whereNotNull('app_usages')->pluck('app_usages', 'id')
+            : collect();
+
+        foreach ($items as $item) {
+            $sessions = !empty($item->sessions) ? $item->sessions : collect([$item]);
+            foreach ($sessions as $session) {
+                if (($session->attendance_type ?? 'normal') === 'outside') {
+                    $session->app_usages = $outsideUsages->get($session->id);
+                } else {
+                    $session->app_usages = $normalUsages->get($session->id);
+                }
+            }
+            $item->app_usages = $this->aggregateAppUsagesAcrossSessions($sessions);
+        }
     }
 
     /**
