@@ -13,14 +13,18 @@
     <!-- OpenGraph / Social Meta Tags -->
     <meta property="og:title" content="@yield('meta_title', 'Smart Geofence Attendance System | Location-Based Tracking')">
     <meta property="og:description" content="@yield('meta_description', 'Secure, scalable, and tamper-proof geofencing attendance system for field forces, construction, healthcare, and corporate industries.')">
-    <meta property="og:type" content="website">
+    <meta property="og:type" content="@yield('og_type', 'website')">
     <meta property="og:url" content="{{ url()->current() }}">
+    <meta property="og:image" content="@yield('og_image', asset('favicon.png'))">
     <meta property="og:site_name" content="ProjectAttendance.com">
     
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image">
     <meta name="twitter:title" content="@yield('meta_title', 'Smart Geofence Attendance System | Location-Based Tracking')">
     <meta name="twitter:description" content="@yield('meta_description', 'Secure, scalable, and tamper-proof geofencing attendance system for field forces, construction, healthcare, and corporate industries.')">
+    <meta name="twitter:image" content="@yield('og_image', asset('favicon.png'))">
+
+    @yield('schema')
 
     <!-- Favicon -->
     <link rel="icon" type="image/png" href="{{ asset('favicon.png') }}">
@@ -100,6 +104,7 @@
                 <a href="{{ url('/about') }}" class="text-navy hover:text-saffron font-semibold transition">About</a>
                 <a href="{{ url('/industries') }}" class="text-navy hover:text-saffron font-semibold transition">Industries</a>
                 <a href="{{ url('/pricing') }}" class="text-navy hover:text-saffron font-semibold transition">Pricing</a>
+                <a href="{{ route('blogs.index') }}" class="text-navy hover:text-saffron font-semibold transition {{ request()->routeIs('blogs.*') ? 'text-saffron underline' : '' }}">Blogs</a>
                 <a href="{{ url('/contact') }}" class="text-navy hover:text-saffron font-semibold transition">Contact</a>
                 
                 <!-- Account Dropdown like MilesWeb -->
@@ -122,6 +127,7 @@
             <div class="w-full lg:hidden flex justify-center mt-2 space-x-4">
                 <a href="{{ url('/about') }}" class="text-navy font-semibold">About</a>
                 <a href="{{ url('/industries') }}" class="text-navy font-semibold">Industries</a>
+                <a href="{{ route('blogs.index') }}" class="text-navy font-semibold">Blogs</a>
                 <a href="https://play.google.com/store/apps/details?id=smart.geofence.attendance&pcampaignid=web_share" target="_blank" rel="noopener noreferrer" title="Download Geofence Attendance App on Google Play Store" aria-label="Download Geofence Attendance App on Google Play Store" class="text-navy font-semibold">App</a>
                 <a href="{{ route('login') }}" class="text-navy font-semibold">Login</a>
                 <a href="{{ route('register') }}" class="text-navy font-semibold">Dashboard</a>
@@ -154,6 +160,7 @@
                 <div class="grid grid-cols-2 sm:flex sm:space-x-8 text-sm text-gray-300 gap-y-4">
                     <a href="{{ url('/about') }}" class="hover:text-white hover:underline transition">Aboutus</a>
                     <a href="{{ url('/industries') }}" class="hover:text-white hover:underline transition">Industries</a>
+                    <a href="{{ route('blogs.index') }}" class="hover:text-white hover:underline transition">Blogs & News</a>
                     <a href="{{ url('/terms') }}" class="hover:text-white hover:underline transition">Terms & Conditions</a>
                     <a href="{{ url('/privacy-policy') }}" class="hover:text-white hover:underline transition">Privacy Policy</a>
                 </div>

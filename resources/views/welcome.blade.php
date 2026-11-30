@@ -592,5 +592,73 @@
         </div>
     </section>
 
+    <!-- Latest SEO Blogs & Insights Section -->
+    @if(isset($latestBlogs) && $latestBlogs->count() > 0)
+    <section class="py-16 md:py-24 bg-white border-t border-gray-200">
+        <div class="container mx-auto px-4 max-w-6xl">
+            <div class="flex flex-col md:flex-row md:items-end justify-between mb-12">
+                <div>
+                    <span class="inline-block text-saffron font-bold text-sm uppercase tracking-wider mb-2">Knowledge Hub</span>
+                    <h3 class="text-3xl md:text-4xl font-bold text-navy">Latest Industry Insights & Guides</h3>
+                    <p class="text-gray-600 mt-2 max-w-xl">Explore expert strategies on location-based attendance, workforce management, and enterprise compliance.</p>
+                </div>
+                <div class="mt-4 md:mt-0">
+                    <a href="{{ route('blogs.index') }}" class="inline-flex items-center text-navy hover:text-saffron font-bold text-base transition group">
+                        Browse All Articles
+                        <svg class="w-5 h-5 ml-1.5 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14 5l7 7m0 0l-7 7m7-7H3"></path></svg>
+                    </a>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
+                @foreach($latestBlogs as $blog)
+                    <article class="bg-lightbg rounded-2xl border border-gray-200 overflow-hidden shadow-sm hover:shadow-lg transition-all duration-300 flex flex-col group">
+                        <a href="{{ route('blogs.show', $blog->slug) }}" class="relative block overflow-hidden aspect-video bg-gray-100">
+                            <img src="{{ $blog->image_url }}" alt="{{ $blog->image_alt ?: $blog->title }}" class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" loading="lazy">
+                            <span class="absolute top-3 left-3 bg-navy/90 backdrop-blur-sm text-white text-xs font-semibold px-2.5 py-1 rounded-md shadow-xs">
+                                {{ $blog->category ?: 'Geofence Tech' }}
+                            </span>
+                        </a>
+
+                        <div class="p-6 flex-1 flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center text-xs text-gray-500 mb-2.5 space-x-2">
+                                    <span class="flex items-center">
+                                        <svg class="w-3.5 h-3.5 mr-1 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
+                                        {{ $blog->published_at ? $blog->published_at->format('M d, Y') : $blog->created_at->format('M d, Y') }}
+                                    </span>
+                                    <span>•</span>
+                                    <span class="flex items-center">
+                                        <svg class="w-3.5 h-3.5 mr-1 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                                        {{ $blog->reading_time }} min read
+                                    </span>
+                                </div>
+
+                                <h4 class="text-xl font-bold text-navy group-hover:text-saffron transition-colors line-clamp-2 mb-2.5 leading-snug">
+                                    <a href="{{ route('blogs.show', $blog->slug) }}">
+                                        {{ $blog->title }}
+                                    </a>
+                                </h4>
+
+                                <p class="text-gray-600 text-sm line-clamp-2 leading-relaxed mb-4">
+                                    {{ $blog->excerpt ?: Str::limit(strip_tags($blog->content), 120) }}
+                                </p>
+                            </div>
+
+                            <div class="pt-4 border-t border-gray-200/60 flex items-center justify-between text-xs font-semibold text-navy">
+                                <span class="text-gray-500 font-normal">By {{ $blog->author_name }}</span>
+                                <a href="{{ route('blogs.show', $blog->slug) }}" class="inline-flex items-center text-navy group-hover:text-saffron transition-colors">
+                                    Read Article
+                                    <svg class="w-3.5 h-3.5 ml-1 transition-transform group-hover:translate-x-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                                </a>
+                            </div>
+                        </div>
+                    </article>
+                @endforeach
+            </div>
+        </div>
+    </section>
+    @endif
+
 
 @endsection

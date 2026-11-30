@@ -15,7 +15,7 @@ use Spatie\Sitemap\Tags\Url;
 
 Route::get('/generate-sitemap', function () {
 
-    Sitemap::create()
+    $sitemap = Sitemap::create()
 
         ->add(
             Url::create('/')
@@ -44,16 +44,33 @@ Route::get('/generate-sitemap', function () {
         )
 
         ->add(
+            Url::create('/blogs')
+                ->setPriority(0.9)
+                ->setChangeFrequency(Url::CHANGE_FREQUENCY_DAILY)
+        )
+
+        ->add(
             Url::create('/privacy-policy')
         )
 
         ->add(
             Url::create('/terms')
-        )
+        );
 
-        ->writeToFile(public_path('sitemap.xml'));
+    // Dynamic Blog URLs for Google Sitemap
+    $blogs = \App\Models\Blog::published()->get();
+    foreach ($blogs as $blog) {
+        $sitemap->add(
+            Url::create("/blogs/{$blog->slug}")
+                ->setLastModificationDate($blog->updated_at ?? $blog->created_at)
+                ->setChangeFrequency(Url::CHANGE_FREQUENCY_WEEKLY)
+                ->setPriority(0.8)
+        );
+    }
 
-    return 'Sitemap generated successfully!';
+    $sitemap->writeToFile(public_path('sitemap.xml'));
+
+    return 'Sitemap generated successfully with blogs!';
 });
 
 // Superadmin Routes
@@ -78,6 +95,7 @@ Route::prefix('superadmin')->name('superadmin.')->group(function () {
         Route::resource('subscriptions', \App\Http\Controllers\Superadmin\SubscriptionController::class);
         Route::resource('coupons', CouponController::class);
         Route::resource('contacts', \App\Http\Controllers\Superadmin\ContactController::class)->only(['index', 'show', 'destroy']);
+        Route::resource('blogs', \App\Http\Controllers\Superadmin\BlogsController::class);
         
         Route::get('settings', [\App\Http\Controllers\Superadmin\SettingController::class, 'index'])->name('settings.index');
         Route::post('settings', [\App\Http\Controllers\Superadmin\SettingController::class, 'update'])->name('settings.update');
@@ -109,11 +127,17 @@ Route::middleware(['auth'])->group(function () {
 
 
 use App\Models\Plan;
+use App\Models\Blog;
 
 Route::get('/', function () {
     $plans = Plan::where('active', true)->get();
-    return view('welcome', compact('plans'));
+    $latestBlogs = Blog::published()->latest('published_at')->latest('id')->take(3)->get();
+    return view('welcome', compact('plans', 'latestBlogs'));
 });
+
+// Blog Public Routes
+Route::get('/blogs', [\App\Http\Controllers\BlogController::class, 'index'])->name('blogs.index');
+Route::get('/blogs/{slug}', [\App\Http\Controllers\BlogController::class, 'show'])->name('blogs.show');
 
 Route::get('/about', function () {
     return view('pages.about');
