@@ -915,6 +915,22 @@
         font-size: 1.35rem;
         flex-shrink: 0;
     }
+    #superadminAddAttendanceModal .select2-container--default .select2-selection--single {
+        height: 31px;
+        border: 1px solid #dee2e6;
+        border-radius: 0.25rem;
+        font-size: 0.875rem;
+        display: flex;
+        align-items: center;
+    }
+    #superadminAddAttendanceModal .select2-container--default .select2-selection--single .select2-selection__rendered {
+        line-height: 29px;
+        padding-left: 0.5rem;
+        color: #212529;
+    }
+    #superadminAddAttendanceModal .select2-container--default .select2-selection--single .select2-selection__arrow {
+        height: 29px;
+    }
 </style>
 
 <div class="modal fade" id="superadminEditAttendanceModal" tabindex="-1" aria-labelledby="superadminEditAttendanceLabel" aria-hidden="true">
@@ -999,10 +1015,10 @@
                                 </div>
                                 <div class="col-md-4" id="addGeofenceGroup">
                                     <label class="form-label small fw-semibold text-dark mb-1">Site / Geofence <span class="text-danger">*</span></label>
-                                    <select name="geofence_id" id="addGeofenceSelect" class="form-select form-select-sm" required>
+                                    <select name="geofence_id" id="addGeofenceSelect" class="form-select form-select-sm" onchange="onAddGeofenceChange()" required>
                                         <option value="">-- Select Geofence --</option>
                                         @foreach($geofences as $gf)
-                                            <option value="{{ $gf->id }}">{{ $gf->name }}</option>
+                                            <option value="{{ $gf->id }}" data-lat="{{ $gf->latitude }}" data-lng="{{ $gf->longitude }}">{{ $gf->name }}</option>
                                         @endforeach
                                     </select>
                                 </div>
@@ -1046,11 +1062,11 @@
                                     </div>
                                     <div class="col-sm-6 mt-2">
                                         <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
-                                        <input type="number" step="any" name="check_in_lat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
+                                        <input type="number" step="any" name="check_in_lat" id="addCheckInLat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
                                     </div>
                                     <div class="col-sm-6 mt-2">
                                         <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
-                                        <input type="number" step="any" name="check_in_lng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
+                                        <input type="number" step="any" name="check_in_lng" id="addCheckInLng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
                                     </div>
                                     <div class="col-12 mt-3">
                                         <label class="form-label small fw-semibold text-dark mb-1">Check-In Photo (Optional)</label>
@@ -1089,11 +1105,11 @@
                                     </div>
                                     <div class="col-sm-6 mt-2">
                                         <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
-                                        <input type="number" step="any" name="check_out_lat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
+                                        <input type="number" step="any" name="check_out_lat" id="addCheckOutLat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
                                     </div>
                                     <div class="col-sm-6 mt-2">
                                         <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
-                                        <input type="number" step="any" name="check_out_lng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
+                                        <input type="number" step="any" name="check_out_lng" id="addCheckOutLng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
                                     </div>
                                     <div class="col-12 mt-3">
                                         <label class="form-label small fw-semibold text-dark mb-1">Check-Out Photo (Optional)</label>
@@ -1372,6 +1388,43 @@
         if (query && filtered.length === 1) {
             select.value = String(filtered[0].id);
         }
+
+        if (window.jQuery && jQuery.fn.select2) {
+            jQuery(select).trigger('change.select2');
+        }
+    }
+
+    function initAddModalSelect2() {
+        if (!window.jQuery || !jQuery.fn.select2) return;
+        const $modal = jQuery('#superadminAddAttendanceModal');
+        jQuery('#addEmployeeSelect').select2({
+            dropdownParent: $modal,
+            width: '100%',
+            placeholder: '-- Select Employee --'
+        });
+        jQuery('#addGeofenceSelect').select2({
+            dropdownParent: $modal,
+            width: '100%',
+            placeholder: '-- Select Geofence --'
+        }).off('change.gfSync').on('change.gfSync', onAddGeofenceChange);
+    }
+
+    function onAddGeofenceChange() {
+        const gfSelect = document.getElementById('addGeofenceSelect');
+        if (!gfSelect) return;
+        const selectedOption = gfSelect.options[gfSelect.selectedIndex];
+        const lat = selectedOption ? (selectedOption.getAttribute('data-lat') || '') : '';
+        const lng = selectedOption ? (selectedOption.getAttribute('data-lng') || '') : '';
+
+        const inLat = document.getElementById('addCheckInLat');
+        const inLng = document.getElementById('addCheckInLng');
+        const outLat = document.getElementById('addCheckOutLat');
+        const outLng = document.getElementById('addCheckOutLng');
+
+        if (inLat) inLat.value = lat;
+        if (inLng) inLng.value = lng;
+        if (outLat) outLat.value = lat;
+        if (outLng) outLng.value = lng;
     }
 
     function resetAddModalFilters() {
@@ -1385,6 +1438,8 @@
             form.reset();
             ['thumb_add_in', 'thumb_add_out'].forEach(id => document.getElementById(id)?.classList.add('d-none'));
             ['ph_add_in', 'ph_add_out'].forEach(id => document.getElementById(id)?.classList.remove('d-none'));
+
+            initAddModalSelect2();
 
             // Read currently active filters
             const filterGeofence = document.getElementById('geofence')?.value || '';
@@ -1405,11 +1460,18 @@
                 typeSelect.value = 'normal';
                 toggleAddAttendanceType('normal');
                 gfSelect.value = filterGeofence;
+                if (window.jQuery && jQuery.fn.select2) {
+                    jQuery(gfSelect).trigger('change.select2');
+                }
+                onAddGeofenceChange();
                 const gfText = gfSelect.options[gfSelect.selectedIndex]?.text || '';
                 if (gfText) activeFilterSummary.push(`Site: ${gfText}`);
             } else {
                 typeSelect.value = 'normal';
                 toggleAddAttendanceType('normal');
+                if (window.jQuery && jQuery.fn.select2) {
+                    jQuery(gfSelect).val('').trigger('change.select2');
+                }
             }
 
             // 2. Apply Date filter (From Date -> To Date -> Today)

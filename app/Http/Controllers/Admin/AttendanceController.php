@@ -21,7 +21,7 @@ class AttendanceController extends Controller
         $todayStr = today()->toDateString();
 
         // Get admin's geofences
-        $geofences = Geofence::where('admin_id', $adminId)->get(['id', 'name']);
+        $geofences = Geofence::where('admin_id', $adminId)->get(['id', 'name', 'latitude', 'longitude']);
 
         // Stats (Unique employees count)
         $stats = [
