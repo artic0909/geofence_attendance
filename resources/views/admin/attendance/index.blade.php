@@ -976,10 +976,14 @@
                             <span class="fw-bold text-dark"><i class="bi bi-person-badge text-primary me-2"></i>Employee &amp; Attendance Type</span>
                         </div>
                         <div class="card-body p-3 p-md-4">
+                            <div id="addModalFilterNotice" class="alert alert-info py-2 px-3 small mb-3 d-none d-flex align-items-center justify-content-between">
+                                <span><i class="bi bi-funnel-fill me-1"></i> <span id="addModalFilterNoticeText"></span></span>
+                                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" onclick="resetAddModalFilters()">Show All Employees</button>
+                            </div>
                             <div class="row g-3">
                                 <div class="col-md-5">
                                     <label class="form-label small fw-semibold text-dark mb-1">Employee <span class="text-danger">*</span></label>
-                                    <select name="employee_id" class="form-select form-select-sm" required>
+                                    <select name="employee_id" id="addEmployeeSelect" class="form-select form-select-sm" required>
                                         <option value="">-- Select Employee --</option>
                                         @foreach($employees ?? [] as $emp)
                                             <option value="{{ $emp->id }}">{{ $emp->name }} ({{ $emp->email }})</option>
@@ -1343,14 +1347,94 @@
         });
     }
 
+    const allOrgEmployees = @json(($employees ?? collect())->map(fn($e) => ['id' => $e->id, 'name' => $e->name, 'email' => $e->email])->values());
+
+    function populateAddEmployeeOptions(filterName = '') {
+        const select = document.getElementById('addEmployeeSelect');
+        if (!select) return;
+
+        const query = filterName.trim().toLowerCase();
+        const filtered = query
+            ? allOrgEmployees.filter(e =>
+                (e.name && e.name.toLowerCase().includes(query)) ||
+                (e.email && e.email.toLowerCase().includes(query))
+            )
+            : allOrgEmployees;
+
+        select.innerHTML = '<option value="">-- Select Employee --</option>';
+        filtered.forEach(emp => {
+            const opt = document.createElement('option');
+            opt.value = emp.id;
+            opt.textContent = `${emp.name} (${emp.email})`;
+            select.appendChild(opt);
+        });
+
+        if (query && filtered.length === 1) {
+            select.value = String(filtered[0].id);
+        }
+    }
+
+    function resetAddModalFilters() {
+        populateAddEmployeeOptions('');
+        document.getElementById('addModalFilterNotice')?.classList.add('d-none');
+    }
+
     function openSuperadminAddModal() {
         const form = document.getElementById('superadminAddAttendanceForm');
         if (form) {
             form.reset();
-            document.getElementById('addCheckInDate').value = new Date().toISOString().slice(0, 10);
-            toggleAddAttendanceType('normal');
             ['thumb_add_in', 'thumb_add_out'].forEach(id => document.getElementById(id)?.classList.add('d-none'));
             ['ph_add_in', 'ph_add_out'].forEach(id => document.getElementById(id)?.classList.remove('d-none'));
+
+            // Read currently active filters
+            const filterGeofence = document.getElementById('geofence')?.value || '';
+            const filterFromDate = document.getElementById('from_date')?.value || '';
+            const filterToDate = document.getElementById('to_date')?.value || '';
+            const filterEmpName = (document.getElementById('employee_name')?.value || '').trim();
+
+            const activeFilterSummary = [];
+
+            // 1. Apply Geofence / Type filter
+            const typeSelect = document.getElementById('addAttendanceType');
+            const gfSelect = document.getElementById('addGeofenceSelect');
+            if (filterGeofence === 'outside') {
+                typeSelect.value = 'outside';
+                toggleAddAttendanceType('outside');
+                activeFilterSummary.push('Type: Outside');
+            } else if (filterGeofence !== '') {
+                typeSelect.value = 'normal';
+                toggleAddAttendanceType('normal');
+                gfSelect.value = filterGeofence;
+                const gfText = gfSelect.options[gfSelect.selectedIndex]?.text || '';
+                if (gfText) activeFilterSummary.push(`Site: ${gfText}`);
+            } else {
+                typeSelect.value = 'normal';
+                toggleAddAttendanceType('normal');
+            }
+
+            // 2. Apply Date filter (From Date -> To Date -> Today)
+            const targetDate = filterFromDate || filterToDate || new Date().toISOString().slice(0, 10);
+            document.getElementById('addCheckInDate').value = targetDate;
+            if (filterFromDate || filterToDate) {
+                activeFilterSummary.push(`Date: ${targetDate}`);
+            }
+
+            // 3. Apply Employee Name filter
+            populateAddEmployeeOptions(filterEmpName);
+            if (filterEmpName) {
+                activeFilterSummary.push(`Employee: "${filterEmpName}"`);
+            }
+
+            const noticeEl = document.getElementById('addModalFilterNotice');
+            const noticeTextEl = document.getElementById('addModalFilterNoticeText');
+            if (noticeEl && noticeTextEl) {
+                if (activeFilterSummary.length > 0) {
+                    noticeTextEl.textContent = 'Pre-filled from active filters (' + activeFilterSummary.join(' • ') + ')';
+                    noticeEl.classList.remove('d-none');
+                } else {
+                    noticeEl.classList.add('d-none');
+                }
+            }
         }
         const modalEl = document.getElementById('superadminAddAttendanceModal');
         bootstrap.Modal.getOrCreateInstance(modalEl).show();
