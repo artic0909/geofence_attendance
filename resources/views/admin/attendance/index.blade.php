@@ -1318,7 +1318,10 @@
                         </div>
                     </div>
                 </div>
-                <div class="px-4 py-2.5 bg-light border-top d-flex justify-content-end">
+                <div class="px-4 py-2.5 bg-light border-top d-flex justify-content-between align-items-center">
+                    <button type="button" class="btn btn-outline-danger btn-sm px-3 fw-semibold" onclick="deleteAttendanceRecord(this, ${s.id}, '${s.type}', ${idx + 1})">
+                        <i class="bi bi-trash3 me-1"></i> Delete Punch
+                    </button>
                     <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold shadow-sm">
                         <i class="bi bi-check-lg me-1"></i> Save Changes
                     </button>
@@ -1360,6 +1363,50 @@
             Swal.fire({ icon: 'error', title: 'Update Failed', text: err.message });
             btn.disabled = false;
             btn.innerHTML = originalHtml;
+        });
+    }
+
+    function deleteAttendanceRecord(btn, id, type, punchNumber) {
+        Swal.fire({
+            title: `Delete Punch #${punchNumber}?`,
+            text: `Record #${id} will be permanently deleted.`,
+            icon: 'warning',
+            showCancelButton: true,
+            confirmButtonColor: '#dc3545',
+            cancelButtonColor: '#6c757d',
+            confirmButtonText: 'Yes, Delete'
+        }).then((result) => {
+            if (!result.isConfirmed) return;
+
+            const originalHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Deleting...';
+
+            fetch(`{{ route('admin.attendances.delete-record') }}`, {
+                method: 'DELETE',
+                headers: {
+                    'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json'
+                },
+                body: JSON.stringify({ id, type })
+            })
+            .then(async res => {
+                const data = await res.json();
+                if (!res.ok) {
+                    throw new Error(data.message || 'Delete failed');
+                }
+                return data;
+            })
+            .then(data => {
+                Toast.fire({ icon: 'success', title: data.message || 'Deleted!' });
+                setTimeout(() => window.location.reload(), 650);
+            })
+            .catch(err => {
+                Swal.fire({ icon: 'error', title: 'Delete Failed', text: err.message });
+                btn.disabled = false;
+                btn.innerHTML = originalHtml;
+            });
         });
     }
 

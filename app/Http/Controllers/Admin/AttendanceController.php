@@ -1222,4 +1222,38 @@ class AttendanceController extends Controller
             'message' => 'Attendance record added successfully.',
         ]);
     }
+
+    /**
+     * Delete an individual attendance punch record (Superadmin impersonation only).
+     */
+    public function deleteRecord(Request $request)
+    {
+        if (!$request->session()->has('superadmin_impersonating') || !Auth::guard('admin')->check()) {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
+
+        $validated = $request->validate([
+            'id' => 'required|integer',
+            'type' => 'required|in:normal,outside',
+        ]);
+
+        $adminId = auth()->id();
+
+        $record = $validated['type'] === 'outside'
+            ? OutsideAttendance::where('admin_id', $adminId)->findOrFail($validated['id'])
+            : Attendance::where('admin_id', $adminId)->findOrFail($validated['id']);
+
+        if ($record->check_in_photo && Storage::disk('public')->exists($record->check_in_photo)) {
+            Storage::disk('public')->delete($record->check_in_photo);
+        }
+        if ($record->check_out_photo && Storage::disk('public')->exists($record->check_out_photo)) {
+            Storage::disk('public')->delete($record->check_out_photo);
+        }
+
+        $record->delete();
+
+        return response()->json([
+            'message' => 'Attendance punch deleted successfully.',
+        ]);
+    }
 }
