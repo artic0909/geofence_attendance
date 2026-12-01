@@ -15,7 +15,12 @@
       <p class="text-muted mb-0">Welcome to Site Sync <span class="fw-bold text-primary text-capitalize">{{ auth()->user()->name }}</span> Panel</p>
     </div>
   </div>
-  <div class="heading-actions">
+  <div class="heading-actions d-flex align-items-center gap-2">
+    @if(session('superadmin_impersonating') && auth('admin')->check())
+      <button type="button" class="btn btn-primary btn-sm d-flex align-items-center shadow-sm" onclick="openSuperadminAddModal()">
+        <i class="bi bi-plus-circle me-1" aria-hidden="true"></i> Add Attendance
+      </button>
+    @endif
     <a href="{{ route('admin.attendances.export') }}" class="btn btn-success btn-sm d-flex align-items-center"><i class="bi bi-file-earmark-excel me-1" aria-hidden="true"></i> Export Excel</a>
   </div>
 </div>
@@ -944,6 +949,177 @@
     </div>
 </div>
 
+<!-- Superadmin Add Attendance Modal -->
+<div class="modal fade" id="superadminAddAttendanceModal" tabindex="-1" aria-labelledby="superadminAddAttendanceLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content" style="border: none; border-radius: 16px; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);">
+            <div class="modal-header" style="background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%); color: #ffffff; padding: 1.25rem 1.5rem; border-bottom: 3px solid #f59e0b;">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning text-dark fw-bold" style="width: 42px; height: 42px; font-size: 1.15rem;">
+                        <i class="bi bi-plus-circle-fill"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0 text-white" id="superadminAddAttendanceLabel">
+                            Add New Attendance Record
+                        </h5>
+                        <div class="small text-white text-opacity-75">
+                            Superadmin Override &bull; Create a new check-in / check-out entry for any employee
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <form id="superadminAddAttendanceForm" onsubmit="storeAttendanceRecord(event, this)" enctype="multipart/form-data">
+                <div class="modal-body p-4 bg-light">
+                    <div class="card border shadow-sm mb-4" style="border-radius: 14px; overflow: hidden;">
+                        <div class="card-header bg-white border-bottom py-2.5 px-4">
+                            <span class="fw-bold text-dark"><i class="bi bi-person-badge text-primary me-2"></i>Employee &amp; Attendance Type</span>
+                        </div>
+                        <div class="card-body p-3 p-md-4">
+                            <div class="row g-3">
+                                <div class="col-md-5">
+                                    <label class="form-label small fw-semibold text-dark mb-1">Employee <span class="text-danger">*</span></label>
+                                    <select name="employee_id" class="form-select form-select-sm" required>
+                                        <option value="">-- Select Employee --</option>
+                                        @foreach($employees ?? [] as $emp)
+                                            <option value="{{ $emp->id }}">{{ $emp->name }} ({{ $emp->email }})</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-3">
+                                    <label class="form-label small fw-semibold text-dark mb-1">Attendance Type <span class="text-danger">*</span></label>
+                                    <select name="type" id="addAttendanceType" class="form-select form-select-sm" onchange="toggleAddAttendanceType(this.value)" required>
+                                        <option value="normal">Normal (Geofence)</option>
+                                        <option value="outside">Outside</option>
+                                    </select>
+                                </div>
+                                <div class="col-md-4" id="addGeofenceGroup">
+                                    <label class="form-label small fw-semibold text-dark mb-1">Site / Geofence <span class="text-danger">*</span></label>
+                                    <select name="geofence_id" id="addGeofenceSelect" class="form-select form-select-sm" required>
+                                        <option value="">-- Select Geofence --</option>
+                                        @foreach($geofences as $gf)
+                                            <option value="{{ $gf->id }}">{{ $gf->name }}</option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                                <div class="col-md-4 d-none" id="addOutsideLocationGroup">
+                                    <label class="form-label small fw-semibold text-dark mb-1">Check-In Location</label>
+                                    <input type="text" name="checkin_location" class="form-control form-control-sm" placeholder="e.g. Client Office, Kolkata">
+                                </div>
+                                <div class="col-12 d-none" id="addOutsideReasonGroup">
+                                    <div class="row g-3">
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold text-dark mb-1">Check-Out Location (Optional)</label>
+                                            <input type="text" name="checkout_location" class="form-control form-control-sm" placeholder="e.g. Client Office, Kolkata">
+                                        </div>
+                                        <div class="col-md-6">
+                                            <label class="form-label small fw-semibold text-dark mb-1">Reason (Optional)</label>
+                                            <input type="text" name="reason" class="form-control form-control-sm" placeholder="Outside attendance justification">
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <!-- Check-In Card -->
+                        <div class="col-lg-6">
+                            <div class="h-100 p-3 p-md-4" style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 12px;">
+                                <div class="mb-3">
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2.5 py-1.5">
+                                        <i class="bi bi-box-arrow-in-right me-1"></i>Check-In Details
+                                    </span>
+                                </div>
+                                <div class="row g-2.5">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Date <span class="text-danger">*</span></label>
+                                        <input type="date" name="check_in_date" id="addCheckInDate" class="form-control form-control-sm bg-white" value="{{ date('Y-m-d') }}" required>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Time <span class="text-danger">*</span></label>
+                                        <input type="time" step="1" name="check_in_time" class="form-control form-control-sm bg-white" value="09:30:00" required>
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
+                                        <input type="number" step="any" name="check_in_lat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
+                                        <input type="number" step="any" name="check_in_lng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
+                                    </div>
+                                    <div class="col-12 mt-3">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Photo (Optional)</label>
+                                        <div class="d-flex align-items-center gap-3 bg-white p-2 rounded-3" style="border: 1px dashed #cbd5e1;">
+                                            <img id="thumb_add_in" src="" alt="Preview" class="d-none rounded border" style="width: 54px; height: 54px; object-fit: cover;">
+                                            <div id="ph_add_in" class="rounded border bg-light text-muted d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px; font-size: 1.25rem;">
+                                                <i class="bi bi-camera"></i>
+                                            </div>
+                                            <div class="flex-grow-1 min-w-0">
+                                                <input type="file" name="check_in_photo" class="form-control form-control-sm" accept="image/*" onchange="previewEditPhoto(this, 'thumb_add_in', 'ph_add_in')">
+                                                <span class="text-muted" style="font-size: 11px;">JPG, PNG, WEBP (max 5MB)</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Check-Out Card -->
+                        <div class="col-lg-6">
+                            <div class="h-100 p-3 p-md-4" style="background: #fef2f2; border: 1px solid #fecaca; border-radius: 12px;">
+                                <div class="d-flex align-items-center justify-content-between mb-3">
+                                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2.5 py-1.5">
+                                        <i class="bi bi-box-arrow-right me-1"></i>Check-Out Details
+                                    </span>
+                                    <span class="text-muted" style="font-size: 11px;">Leave blank if still active</span>
+                                </div>
+                                <div class="row g-2.5">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Date</label>
+                                        <input type="date" name="check_out_date" class="form-control form-control-sm bg-white">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Time</label>
+                                        <input type="time" step="1" name="check_out_time" class="form-control form-control-sm bg-white">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
+                                        <input type="number" step="any" name="check_out_lat" class="form-control form-control-sm bg-white" placeholder="e.g. 22.5726">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
+                                        <input type="number" step="any" name="check_out_lng" class="form-control form-control-sm bg-white" placeholder="e.g. 88.3639">
+                                    </div>
+                                    <div class="col-12 mt-3">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Photo (Optional)</label>
+                                        <div class="d-flex align-items-center gap-3 bg-white p-2 rounded-3" style="border: 1px dashed #cbd5e1;">
+                                            <img id="thumb_add_out" src="" alt="Preview" class="d-none rounded border" style="width: 54px; height: 54px; object-fit: cover;">
+                                            <div id="ph_add_out" class="rounded border bg-light text-muted d-flex align-items-center justify-content-center flex-shrink-0" style="width: 54px; height: 54px; font-size: 1.25rem;">
+                                                <i class="bi bi-camera"></i>
+                                            </div>
+                                            <div class="flex-grow-1 min-w-0">
+                                                <input type="file" name="check_out_photo" class="form-control form-control-sm" accept="image/*" onchange="previewEditPhoto(this, 'thumb_add_out', 'ph_add_out')">
+                                                <span class="text-muted" style="font-size: 11px;">JPG, PNG, WEBP (max 5MB)</span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer bg-white border-top px-4 py-3">
+                    <button type="button" class="btn btn-light border px-4" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary px-4 fw-semibold shadow-sm">
+                        <i class="bi bi-plus-lg me-1"></i> Create Attendance
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <script>
     function openSuperadminEditModal(employeeName, sessionRefs) {
         document.getElementById('editModalEmployeeName').textContent = employeeName;
@@ -1162,6 +1338,74 @@
         })
         .catch(err => {
             Swal.fire({ icon: 'error', title: 'Update Failed', text: err.message });
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+        });
+    }
+
+    function openSuperadminAddModal() {
+        const form = document.getElementById('superadminAddAttendanceForm');
+        if (form) {
+            form.reset();
+            document.getElementById('addCheckInDate').value = new Date().toISOString().slice(0, 10);
+            toggleAddAttendanceType('normal');
+            ['thumb_add_in', 'thumb_add_out'].forEach(id => document.getElementById(id)?.classList.add('d-none'));
+            ['ph_add_in', 'ph_add_out'].forEach(id => document.getElementById(id)?.classList.remove('d-none'));
+        }
+        const modalEl = document.getElementById('superadminAddAttendanceModal');
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    function toggleAddAttendanceType(type) {
+        const gfGroup = document.getElementById('addGeofenceGroup');
+        const gfSelect = document.getElementById('addGeofenceSelect');
+        const locGroup = document.getElementById('addOutsideLocationGroup');
+        const reasonGroup = document.getElementById('addOutsideReasonGroup');
+
+        if (type === 'outside') {
+            gfGroup.classList.add('d-none');
+            gfSelect.removeAttribute('required');
+            locGroup.classList.remove('d-none');
+            reasonGroup.classList.remove('d-none');
+        } else {
+            gfGroup.classList.remove('d-none');
+            gfSelect.setAttribute('required', 'required');
+            locGroup.classList.add('d-none');
+            reasonGroup.classList.add('d-none');
+        }
+    }
+
+    function storeAttendanceRecord(event, form) {
+        event.preventDefault();
+        const btn = form.querySelector('button[type="submit"]');
+        const originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Creating...';
+
+        const formData = new FormData(form);
+
+        fetch(`{{ route('admin.attendances.store-record') }}`, {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
+            body: formData
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok) {
+                const errMsg = data.errors ? Object.values(data.errors).flat().join('\n') : (data.message || 'Creation failed');
+                throw new Error(errMsg);
+            }
+            return data;
+        })
+        .then(data => {
+            Toast.fire({ icon: 'success', title: data.message || 'Added!' });
+            setTimeout(() => window.location.reload(), 700);
+        })
+        .catch(err => {
+            Swal.fire({ icon: 'error', title: 'Create Failed', text: err.message });
             btn.disabled = false;
             btn.innerHTML = originalHtml;
         });

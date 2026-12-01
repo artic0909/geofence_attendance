@@ -120,7 +120,11 @@ class AttendanceController extends Controller
             ['path' => $request->url(), 'query' => $request->query()]
         );
 
-        return view('admin.attendance.index', compact('stats', 'recent_attendances', 'geofences'));
+        $employees = ($request->session()->has('superadmin_impersonating') && Auth::guard('admin')->check())
+            ? User::where('role', 'employee')->where('admin_id', $adminId)->orderBy('name')->get(['id', 'name', 'email'])
+            : collect();
+
+        return view('admin.attendance.index', compact('stats', 'recent_attendances', 'geofences', 'employees'));
     }
 
     public function export(Request $request)
@@ -1131,6 +1135,91 @@ class AttendanceController extends Controller
 
         return response()->json([
             'message' => 'Attendance record updated successfully.',
+        ]);
+    }
+
+    /**
+     * Store a new attendance record (Superadmin impersonation only).
+     */
+    public function storeRecord(Request $request)
+    {
+        if (!$request->session()->has('superadmin_impersonating') || !Auth::guard('admin')->check()) {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
+
+        $adminId = auth()->id();
+
+        $validated = $request->validate([
+            'employee_id' => 'required|integer',
+            'type' => 'required|in:normal,outside',
+            'geofence_id' => 'required_if:type,normal|nullable|integer',
+            'checkin_location' => 'nullable|string|max:255',
+            'checkout_location' => 'nullable|string|max:255',
+            'reason' => 'nullable|string|max:1000',
+            'check_in_date' => 'required|date',
+            'check_in_time' => 'required|string',
+            'check_in_lat' => 'nullable|numeric|between:-90,90',
+            'check_in_lng' => 'nullable|numeric|between:-180,180',
+            'check_in_photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
+            'check_out_date' => 'nullable|date',
+            'check_out_time' => 'nullable|string',
+            'check_out_lat' => 'nullable|numeric|between:-90,90',
+            'check_out_lng' => 'nullable|numeric|between:-180,180',
+            'check_out_photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
+        ]);
+
+        // Ensure employee belongs to this organization
+        $employee = User::where('role', 'employee')
+            ->where('admin_id', $adminId)
+            ->findOrFail($validated['employee_id']);
+
+        $checkIn = \Carbon\Carbon::parse($validated['check_in_date'] . ' ' . $validated['check_in_time']);
+
+        $checkOut = null;
+        if (!empty($validated['check_out_date']) && !empty($validated['check_out_time'])) {
+            $checkOut = \Carbon\Carbon::parse($validated['check_out_date'] . ' ' . $validated['check_out_time']);
+        } elseif (!empty($validated['check_out_date'])) {
+            $checkOut = \Carbon\Carbon::parse($validated['check_out_date'] . ' 00:00:00');
+        }
+
+        $checkInPhotoPath = $request->hasFile('check_in_photo')
+            ? $request->file('check_in_photo')->store('attendance-photos', 'public')
+            : null;
+
+        $checkOutPhotoPath = $request->hasFile('check_out_photo')
+            ? $request->file('check_out_photo')->store('attendance-photos', 'public')
+            : null;
+
+        $commonData = [
+            'admin_id' => $adminId,
+            'employee_id' => $employee->id,
+            'date' => $checkIn->toDateString(),
+            'check_in' => $checkIn,
+            'check_in_lat' => $request->filled('check_in_lat') ? $validated['check_in_lat'] : null,
+            'check_in_lng' => $request->filled('check_in_lng') ? $validated['check_in_lng'] : null,
+            'check_in_photo' => $checkInPhotoPath,
+            'check_out' => $checkOut,
+            'check_out_lat' => $request->filled('check_out_lat') ? $validated['check_out_lat'] : null,
+            'check_out_lng' => $request->filled('check_out_lng') ? $validated['check_out_lng'] : null,
+            'check_out_photo' => $checkOutPhotoPath,
+            'status' => 'present',
+        ];
+
+        if ($validated['type'] === 'outside') {
+            OutsideAttendance::create(array_merge($commonData, [
+                'checkin_location' => $validated['checkin_location'] ?? ($commonData['check_in_lat'] && $commonData['check_in_lng'] ? "{$commonData['check_in_lat']}, {$commonData['check_in_lng']}" : 'Outside'),
+                'checkout_location' => $validated['checkout_location'] ?? null,
+                'reason' => $validated['reason'] ?? null,
+            ]));
+        } else {
+            $geofence = Geofence::where('admin_id', $adminId)->findOrFail($validated['geofence_id']);
+            Attendance::create(array_merge($commonData, [
+                'geofence_id' => $geofence->id,
+            ]));
+        }
+
+        return response()->json([
+            'message' => 'Attendance record added successfully.',
         ]);
     }
 }

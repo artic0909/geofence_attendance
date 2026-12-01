@@ -21,6 +21,7 @@ Route::middleware(['auth', 'subscribed'])->prefix('admin')->group(function () {
     Route::delete('attendances/bulk-delete', [AttendanceController::class, 'bulkDeleteAttendances'])->name('admin.attendances.bulk-delete');
     Route::get('attendances/edit-data', [AttendanceController::class, 'getEditData'])->name('admin.attendances.edit-data');
     Route::post('attendances/update-record', [AttendanceController::class, 'updateRecord'])->name('admin.attendances.update-record');
+    Route::post('attendances/store-record', [AttendanceController::class, 'storeRecord'])->name('admin.attendances.store-record');
     Route::get('/employees/{employee:phone}/track', [EmployeeController::class, 'track'])->name('admin.employees.track');
     Route::post('/employees/{employee}/send-alert', [EmployeeController::class, 'sendAlert'])->name('admin.employees.send-alert');
     Route::get('/employees/{employee:phone}/latest-location', [EmployeeController::class, 'getLatestLocation'])->name('admin.employees.latest-location');
