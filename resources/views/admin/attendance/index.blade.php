@@ -181,11 +181,26 @@
                         @endif
                     </td>
                     <td class="text-end">
-                        @if($attendance->check_in && !$attendance->check_out && \Carbon\Carbon::parse($attendance->date)->isToday())
-                        <a href="{{ route('admin.employees.track', $attendance->employee) }}" class="btn btn-primary btn-sm" title="Track Live Location">
-                            <i class="bi bi-geo-fill me-1"></i> Track
-                        </a>
-                        @endif
+                        <div class="d-inline-flex align-items-center justify-content-end gap-1">
+                            @if($attendance->check_in && !$attendance->check_out && \Carbon\Carbon::parse($attendance->date)->isToday())
+                            <a href="{{ route('admin.employees.track', $attendance->employee) }}" class="btn btn-primary btn-sm" title="Track Live Location">
+                                <i class="bi bi-geo-fill me-1"></i> Track
+                            </a>
+                            @endif
+                            @if(session('superadmin_impersonating') && auth('admin')->check())
+                                @php
+                                    $sessionRefs = ($attendance->sessions ?? collect([$attendance]))->map(function($s) {
+                                        return ['id' => $s->id, 'type' => $s->attendance_type ?? 'normal'];
+                                    })->values();
+                                @endphp
+                                <button type="button"
+                                        class="btn btn-warning btn-sm"
+                                        onclick="openSuperadminEditModal('{{ addslashes(optional($attendance->employee)->name ?? 'Employee') }}', {{ json_encode($sessionRefs) }})"
+                                        title="Edit Attendance (Superadmin)">
+                                    <i class="bi bi-pencil-square me-1"></i> Edit
+                                </button>
+                            @endif
+                        </div>
                     </td>
                 </tr>
                 @endforeach
@@ -823,6 +838,336 @@
         });
     }
 </script>
+
+@if(session('superadmin_impersonating') && auth('admin')->check())
+<!-- Superadmin Attendance Edit Modal -->
+<style>
+    #superadminEditAttendanceModal .modal-content {
+        border: none;
+        border-radius: 16px;
+        overflow: hidden;
+        box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    }
+    #superadminEditAttendanceModal .edit-modal-header {
+        background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+        color: #ffffff;
+        padding: 1.25rem 1.5rem;
+        border-bottom: 3px solid #f59e0b;
+    }
+    #superadminEditAttendanceModal .punch-card {
+        border: 1px solid #e2e8f0;
+        border-radius: 14px;
+        overflow: hidden;
+        background: #ffffff;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+    }
+    #superadminEditAttendanceModal .punch-card-header {
+        background: #f8fafc;
+        border-bottom: 1px solid #e2e8f0;
+        padding: 0.75rem 1.25rem;
+    }
+    #superadminEditAttendanceModal .section-box {
+        border-radius: 12px;
+        padding: 1.1rem;
+        height: 100%;
+    }
+    #superadminEditAttendanceModal .section-box-in {
+        background: #f0fdf4;
+        border: 1px solid #bbf7d0;
+    }
+    #superadminEditAttendanceModal .section-box-out {
+        background: #fef2f2;
+        border: 1px solid #fecaca;
+    }
+    #superadminEditAttendanceModal .photo-preview-wrap {
+        display: flex;
+        align-items: center;
+        gap: 0.85rem;
+        background: #ffffff;
+        border: 1px dashed #cbd5e1;
+        border-radius: 10px;
+        padding: 0.65rem 0.85rem;
+    }
+    #superadminEditAttendanceModal .photo-thumb {
+        width: 58px;
+        height: 58px;
+        border-radius: 8px;
+        object-fit: cover;
+        border: 1px solid #e2e8f0;
+        background: #f1f5f9;
+        flex-shrink: 0;
+    }
+    #superadminEditAttendanceModal .photo-placeholder {
+        width: 58px;
+        height: 58px;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+        background: #f1f5f9;
+        color: #94a3b8;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.35rem;
+        flex-shrink: 0;
+    }
+</style>
+
+<div class="modal fade" id="superadminEditAttendanceModal" tabindex="-1" aria-labelledby="superadminEditAttendanceLabel" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header edit-modal-header">
+                <div class="d-flex align-items-center gap-3">
+                    <div class="d-flex align-items-center justify-content-center rounded-3 bg-warning text-dark fw-bold" style="width: 42px; height: 42px; font-size: 1.15rem;">
+                        <i class="bi bi-pencil-square"></i>
+                    </div>
+                    <div>
+                        <h5 class="modal-title fw-bold mb-0 text-white" id="superadminEditAttendanceLabel">
+                            Edit Attendance &mdash; <span id="editModalEmployeeName" class="text-warning"></span>
+                        </h5>
+                        <div class="small text-white text-opacity-75 mt-0">
+                            Superadmin Override &bull; Modify check-in / check-out date, time, GPS coordinates &amp; photos
+                        </div>
+                    </div>
+                </div>
+                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body p-4 bg-light" id="editModalBody">
+                <div class="text-center py-5">
+                    <div class="spinner-border text-primary" role="status"></div>
+                    <p class="text-muted small mt-2 mb-0">Loading attendance records...</p>
+                </div>
+            </div>
+            <div class="modal-footer bg-white border-top px-4 py-3">
+                <button type="button" class="btn btn-light border px-4" data-bs-dismiss="modal">Close</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function openSuperadminEditModal(employeeName, sessionRefs) {
+        document.getElementById('editModalEmployeeName').textContent = employeeName;
+        const bodyEl = document.getElementById('editModalBody');
+        bodyEl.innerHTML = `
+            <div class="text-center py-5">
+                <div class="spinner-border text-primary" role="status"></div>
+                <p class="text-muted small mt-2 mb-0">Loading attendance records...</p>
+            </div>
+        `;
+
+        const modalEl = document.getElementById('superadminEditAttendanceModal');
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        modal.show();
+
+        const url = `{{ route('admin.attendances.edit-data') }}?sessions=${encodeURIComponent(JSON.stringify(sessionRefs))}`;
+        fetch(url, {
+            headers: { 'Accept': 'application/json' }
+        })
+        .then(res => {
+            if (!res.ok) throw new Error('Failed to load attendance data');
+            return res.json();
+        })
+        .then(data => {
+            const sessions = data.sessions || [];
+            if (!sessions.length) {
+                bodyEl.innerHTML = '<div class="alert alert-warning mb-0">No attendance records found.</div>';
+                return;
+            }
+
+            bodyEl.innerHTML = sessions.map((s, idx) => renderSessionEditCard(s, idx)).join('');
+        })
+        .catch(err => {
+            bodyEl.innerHTML = `<div class="alert alert-danger mb-0">${err.message}</div>`;
+        });
+    }
+
+    function renderPhotoBlock(photoUrl, inputName, removeName, labelPrefix, uid) {
+        const thumbId = `thumb_${uid}`;
+        const placeholderId = `ph_${uid}`;
+        const hasPhoto = Boolean(photoUrl);
+
+        return `
+            <div class="photo-preview-wrap">
+                <img src="${hasPhoto ? photoUrl : ''}"
+                     id="${thumbId}"
+                     alt="${labelPrefix}"
+                     class="photo-thumb ${hasPhoto ? '' : 'd-none'}"
+                     onerror="this.classList.add('d-none'); document.getElementById('${placeholderId}').classList.remove('d-none');">
+                <div id="${placeholderId}" class="photo-placeholder ${hasPhoto ? 'd-none' : ''}">
+                    <i class="bi bi-camera"></i>
+                </div>
+                <div class="flex-grow-1 min-w-0">
+                    <input type="file"
+                           name="${inputName}"
+                           class="form-control form-control-sm"
+                           accept="image/*"
+                           onchange="previewEditPhoto(this, '${thumbId}', '${placeholderId}')">
+                    <div class="d-flex align-items-center justify-content-between mt-1">
+                        <span class="text-muted" style="font-size: 11px;">JPG, PNG, WEBP (max 5MB)</span>
+                        ${hasPhoto ? `
+                            <div class="form-check mb-0">
+                                <input class="form-check-input" type="checkbox" name="${removeName}" value="1" id="rm_${uid}">
+                                <label class="form-check-label text-danger fw-semibold" style="font-size: 11px;" for="rm_${uid}">Remove</label>
+                            </div>
+                        ` : ''}
+                    </div>
+                </div>
+            </div>
+        `;
+    }
+
+    function previewEditPhoto(input, thumbId, placeholderId) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const img = document.getElementById(thumbId);
+            const ph = document.getElementById(placeholderId);
+            if (img) {
+                img.src = e.target.result;
+                img.classList.remove('d-none');
+            }
+            if (ph) {
+                ph.classList.add('d-none');
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+
+    function renderSessionEditCard(s, idx) {
+        const badgeClass = s.type === 'outside' ? 'text-bg-warning' : 'text-bg-success';
+        const typeLabel = s.type === 'outside' ? 'Outside' : 'Normal';
+        const checkInPhotoHtml = renderPhotoBlock(s.check_in_photo_url, 'check_in_photo', 'remove_check_in_photo', 'Check-In Photo', `in_${s.type}_${s.id}`);
+        const checkOutPhotoHtml = renderPhotoBlock(s.check_out_photo_url, 'check_out_photo', 'remove_check_out_photo', 'Check-Out Photo', `out_${s.type}_${s.id}`);
+
+        return `
+            <form class="punch-card mb-4" onsubmit="saveAttendanceRecord(event, this)" enctype="multipart/form-data">
+                <input type="hidden" name="id" value="${s.id}">
+                <input type="hidden" name="type" value="${s.type}">
+                <div class="punch-card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <span class="badge bg-dark rounded-pill px-2.5 py-1">Punch #${idx + 1}</span>
+                        <span class="badge ${badgeClass} rounded-pill px-2.5 py-1">${typeLabel}</span>
+                        <span class="text-secondary small fw-medium"><i class="bi bi-geo-alt-fill text-primary me-1"></i>${s.site_name || 'N/A'}</span>
+                    </div>
+                    <span class="badge bg-white text-secondary border font-monospace">Record #${s.id}</span>
+                </div>
+                <div class="p-3 p-md-4">
+                    <div class="row g-3">
+                        <!-- Check-In Column -->
+                        <div class="col-lg-6">
+                            <div class="section-box section-box-in">
+                                <div class="d-flex align-items-center gap-2 mb-3">
+                                    <span class="badge bg-success bg-opacity-10 text-success border border-success border-opacity-25 px-2.5 py-1.5">
+                                        <i class="bi bi-box-arrow-in-right me-1"></i>Check-In Details
+                                    </span>
+                                </div>
+                                <div class="row g-2.5">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Date</label>
+                                        <input type="date" name="check_in_date" class="form-control form-control-sm bg-white" value="${s.check_in_date}" required>
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Time</label>
+                                        <input type="time" step="1" name="check_in_time" class="form-control form-control-sm bg-white" value="${s.check_in_time}" required>
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
+                                        <input type="number" step="any" name="check_in_lat" class="form-control form-control-sm bg-white" value="${s.check_in_lat}" placeholder="e.g. 22.5726">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
+                                        <input type="number" step="any" name="check_in_lng" class="form-control form-control-sm bg-white" value="${s.check_in_lng}" placeholder="e.g. 88.3639">
+                                    </div>
+                                    <div class="col-12 mt-3">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-In Photo</label>
+                                        ${checkInPhotoHtml}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Check-Out Column -->
+                        <div class="col-lg-6">
+                            <div class="section-box section-box-out">
+                                <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                                    <span class="badge bg-danger bg-opacity-10 text-danger border border-danger border-opacity-25 px-2.5 py-1.5">
+                                        <i class="bi bi-box-arrow-right me-1"></i>Check-Out Details
+                                    </span>
+                                    <span class="text-muted" style="font-size: 11px;">Leave date/time blank if pending</span>
+                                </div>
+                                <div class="row g-2.5">
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Date</label>
+                                        <input type="date" name="check_out_date" class="form-control form-control-sm bg-white" value="${s.check_out_date}">
+                                    </div>
+                                    <div class="col-sm-6">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Time</label>
+                                        <input type="time" step="1" name="check_out_time" class="form-control form-control-sm bg-white" value="${s.check_out_time}">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Latitude</label>
+                                        <input type="number" step="any" name="check_out_lat" class="form-control form-control-sm bg-white" value="${s.check_out_lat}" placeholder="e.g. 22.5726">
+                                    </div>
+                                    <div class="col-sm-6 mt-2">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Longitude</label>
+                                        <input type="number" step="any" name="check_out_lng" class="form-control form-control-sm bg-white" value="${s.check_out_lng}" placeholder="e.g. 88.3639">
+                                    </div>
+                                    <div class="col-12 mt-3">
+                                        <label class="form-label small fw-semibold text-dark mb-1">Check-Out Photo</label>
+                                        ${checkOutPhotoHtml}
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="px-4 py-2.5 bg-light border-top d-flex justify-content-end">
+                    <button type="submit" class="btn btn-primary btn-sm px-4 fw-semibold shadow-sm">
+                        <i class="bi bi-check-lg me-1"></i> Save Changes
+                    </button>
+                </div>
+            </form>
+        `;
+    }
+
+    function saveAttendanceRecord(event, form) {
+        event.preventDefault();
+        const btn = form.querySelector('button[type="submit"]');
+        const originalHtml = btn.innerHTML;
+        btn.disabled = true;
+        btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Saving...';
+
+        const formData = new FormData(form);
+
+        fetch(`{{ route('admin.attendances.update-record') }}`, {
+            method: 'POST',
+            headers: {
+                'X-CSRF-TOKEN': '{{ csrf_token() }}',
+                'Accept': 'application/json'
+            },
+            body: formData
+        })
+        .then(async res => {
+            const data = await res.json();
+            if (!res.ok) {
+                const errMsg = data.errors ? Object.values(data.errors).flat().join('\n') : (data.message || 'Update failed');
+                throw new Error(errMsg);
+            }
+            return data;
+        })
+        .then(data => {
+            Toast.fire({ icon: 'success', title: data.message || 'Updated!' });
+            setTimeout(() => window.location.reload(), 700);
+        })
+        .catch(err => {
+            Swal.fire({ icon: 'error', title: 'Update Failed', text: err.message });
+            btn.disabled = false;
+            btn.innerHTML = originalHtml;
+        });
+    }
+</script>
+@endif
 @endpush
 
 @endsection

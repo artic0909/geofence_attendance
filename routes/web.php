@@ -92,6 +92,8 @@ Route::prefix('superadmin')->name('superadmin.')->group(function () {
         Route::resource('organizations.employees', \App\Http\Controllers\Superadmin\OrganizationEmployeeController::class);
         Route::resource('organizations.geofences', \App\Http\Controllers\Superadmin\OrganizationGeofenceController::class);
         Route::post('organizations/{organization}/apply-coupon', [\App\Http\Controllers\Superadmin\OrganizationController::class, 'applyCoupon'])->name('organizations.apply-coupon');
+        Route::post('organizations/{organization}/login-as', [\App\Http\Controllers\Superadmin\OrganizationController::class, 'loginAs'])->name('organizations.login-as');
+        Route::post('return-from-org', [\App\Http\Controllers\Superadmin\OrganizationController::class, 'returnToSuperadmin'])->name('return-from-org');
         Route::resource('subscriptions', \App\Http\Controllers\Superadmin\SubscriptionController::class);
         Route::resource('coupons', CouponController::class);
         Route::resource('contacts', \App\Http\Controllers\Superadmin\ContactController::class)->only(['index', 'show', 'destroy']);

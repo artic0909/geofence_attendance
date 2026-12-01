@@ -29,8 +29,9 @@ class LoginController extends Controller
         ]);
     }
 
-    public function logout() {
+    public function logout(Request $request) {
         Auth::logout();
+        $request->session()->forget('superadmin_impersonating');
         return redirect('/login');
     }
 }

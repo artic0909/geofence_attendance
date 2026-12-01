@@ -217,6 +217,17 @@
           </h2>
 
           <div class="navbar-actions ms-auto">
+            @if(session('superadmin_impersonating') && auth('admin')->check())
+              <form action="{{ route('superadmin.return-from-org') }}" method="POST" class="d-inline-flex align-items-center me-2">
+                @csrf
+                <button type="submit" class="btn btn-sm btn-warning fw-semibold d-inline-flex align-items-center gap-1 shadow-sm" title="Exit organization panel and return to Superadmin">
+                  <i class="bi bi-shield-lock-fill" aria-hidden="true"></i>
+                  <span class="d-none d-sm-inline">Return to Superadmin</span>
+                  <span class="d-inline d-sm-none">Superadmin</span>
+                </button>
+              </form>
+            @endif
+
             <button class="icon-button theme-toggle" type="button" data-theme-toggle aria-label="Switch color theme" title="Switch color theme">
               <i class="bi bi-moon-stars" data-theme-icon aria-hidden="true"></i>
             </button>

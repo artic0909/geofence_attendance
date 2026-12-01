@@ -8,6 +8,8 @@ use App\Models\User;
 use App\Models\Geofence;
 use App\Models\OutsideAttendance;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Storage;
 
 class AttendanceController extends Controller
 {
@@ -991,5 +993,144 @@ class AttendanceController extends Controller
         $m = floor($sec / 60);
         $s = $sec % 60;
         return $s > 0 ? "{$m}m {$s}s" : "{$m}m";
+    }
+
+    /**
+     * Fetch individual attendance session details for Superadmin editing.
+     */
+    public function getEditData(Request $request)
+    {
+        if (!$request->session()->has('superadmin_impersonating') || !Auth::guard('admin')->check()) {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
+
+        $adminId = auth()->id();
+        $sessionsInput = json_decode($request->query('sessions', '[]'), true);
+        if (!is_array($sessionsInput) || empty($sessionsInput)) {
+            return response()->json(['sessions' => []]);
+        }
+
+        $results = [];
+        foreach ($sessionsInput as $item) {
+            $id = $item['id'] ?? null;
+            $type = $item['type'] ?? 'normal';
+            if (!$id) continue;
+
+            if ($type === 'outside') {
+                $record = OutsideAttendance::where('admin_id', $adminId)->find($id);
+                $siteName = $record ? ($record->checkin_location ?: ($record->reason ?: 'Outside')) : 'Outside';
+            } else {
+                $record = Attendance::with('geofence:id,name')->where('admin_id', $adminId)->find($id);
+                $siteName = $record && $record->geofence ? $record->geofence->name : 'N/A';
+            }
+
+            if (!$record) continue;
+
+            $checkIn = $record->check_in ? \Carbon\Carbon::parse($record->check_in) : null;
+            $checkOut = $record->check_out ? \Carbon\Carbon::parse($record->check_out) : null;
+
+            $results[] = [
+                'id' => $record->id,
+                'type' => $type,
+                'site_name' => $siteName,
+                'date' => $record->date ? \Carbon\Carbon::parse($record->date)->format('Y-m-d') : ($checkIn ? $checkIn->format('Y-m-d') : ''),
+                'check_in_date' => $checkIn ? $checkIn->format('Y-m-d') : '',
+                'check_in_time' => $checkIn ? $checkIn->format('H:i:s') : '',
+                'check_in_lat' => $record->check_in_lat ?? '',
+                'check_in_lng' => $record->check_in_lng ?? '',
+                'check_in_photo_url' => $record->check_in_photo ? Storage::url($record->check_in_photo) : null,
+                'check_out_date' => $checkOut ? $checkOut->format('Y-m-d') : '',
+                'check_out_time' => $checkOut ? $checkOut->format('H:i:s') : '',
+                'check_out_lat' => $record->check_out_lat ?? '',
+                'check_out_lng' => $record->check_out_lng ?? '',
+                'check_out_photo_url' => $record->check_out_photo ? Storage::url($record->check_out_photo) : null,
+            ];
+        }
+
+        return response()->json(['sessions' => $results]);
+    }
+
+    /**
+     * Update an individual attendance record (Superadmin impersonation only).
+     */
+    public function updateRecord(Request $request)
+    {
+        if (!$request->session()->has('superadmin_impersonating') || !Auth::guard('admin')->check()) {
+            return response()->json(['message' => 'Unauthorized.'], 403);
+        }
+
+        $validated = $request->validate([
+            'id' => 'required|integer',
+            'type' => 'required|in:normal,outside',
+            'check_in_date' => 'required|date',
+            'check_in_time' => 'required|string',
+            'check_in_lat' => 'nullable|numeric|between:-90,90',
+            'check_in_lng' => 'nullable|numeric|between:-180,180',
+            'check_in_photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
+            'remove_check_in_photo' => 'nullable|boolean',
+            'check_out_date' => 'nullable|date',
+            'check_out_time' => 'nullable|string',
+            'check_out_lat' => 'nullable|numeric|between:-90,90',
+            'check_out_lng' => 'nullable|numeric|between:-180,180',
+            'check_out_photo' => 'nullable|image|mimes:jpeg,png,jpg,webp|max:5120',
+            'remove_check_out_photo' => 'nullable|boolean',
+        ]);
+
+        $adminId = auth()->id();
+
+        $record = $validated['type'] === 'outside'
+            ? OutsideAttendance::where('admin_id', $adminId)->findOrFail($validated['id'])
+            : Attendance::where('admin_id', $adminId)->findOrFail($validated['id']);
+
+        $checkIn = \Carbon\Carbon::parse($validated['check_in_date'] . ' ' . $validated['check_in_time']);
+
+        $checkOut = null;
+        if (!empty($validated['check_out_date']) && !empty($validated['check_out_time'])) {
+            $checkOut = \Carbon\Carbon::parse($validated['check_out_date'] . ' ' . $validated['check_out_time']);
+        } elseif (!empty($validated['check_out_date'])) {
+            $checkOut = \Carbon\Carbon::parse($validated['check_out_date'] . ' 00:00:00');
+        }
+
+        $updateData = [
+            'date' => $checkIn->toDateString(),
+            'check_in' => $checkIn,
+            'check_in_lat' => $request->filled('check_in_lat') ? $validated['check_in_lat'] : null,
+            'check_in_lng' => $request->filled('check_in_lng') ? $validated['check_in_lng'] : null,
+            'check_out' => $checkOut,
+            'check_out_lat' => $request->filled('check_out_lat') ? $validated['check_out_lat'] : null,
+            'check_out_lng' => $request->filled('check_out_lng') ? $validated['check_out_lng'] : null,
+        ];
+
+        // Handle check-in photo replacement or removal
+        if ($request->hasFile('check_in_photo')) {
+            if ($record->check_in_photo && Storage::disk('public')->exists($record->check_in_photo)) {
+                Storage::disk('public')->delete($record->check_in_photo);
+            }
+            $updateData['check_in_photo'] = $request->file('check_in_photo')->store('attendance-photos', 'public');
+        } elseif ($request->boolean('remove_check_in_photo')) {
+            if ($record->check_in_photo && Storage::disk('public')->exists($record->check_in_photo)) {
+                Storage::disk('public')->delete($record->check_in_photo);
+            }
+            $updateData['check_in_photo'] = null;
+        }
+
+        // Handle check-out photo replacement or removal
+        if ($request->hasFile('check_out_photo')) {
+            if ($record->check_out_photo && Storage::disk('public')->exists($record->check_out_photo)) {
+                Storage::disk('public')->delete($record->check_out_photo);
+            }
+            $updateData['check_out_photo'] = $request->file('check_out_photo')->store('attendance-photos', 'public');
+        } elseif ($request->boolean('remove_check_out_photo')) {
+            if ($record->check_out_photo && Storage::disk('public')->exists($record->check_out_photo)) {
+                Storage::disk('public')->delete($record->check_out_photo);
+            }
+            $updateData['check_out_photo'] = null;
+        }
+
+        $record->update($updateData);
+
+        return response()->json([
+            'message' => 'Attendance record updated successfully.',
+        ]);
     }
 }

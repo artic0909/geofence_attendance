@@ -14,6 +14,11 @@ class CheckSubscription
     {
         $user = Auth::user();
 
+        // Allow Superadmin to access any organization panel while impersonating
+        if ($request->session()->has('superadmin_impersonating') && Auth::guard('admin')->check()) {
+            return $next($request);
+        }
+
         if ($user && $user->role === 'admin') {
             if ($user->subscription_status !== 'active' || Carbon::now()->greaterThan($user->subscription_expires_at)) {
                 return redirect()->route('pricing.select')->with('error', 'Please subscribe to a plan to access the Organization Panel.');

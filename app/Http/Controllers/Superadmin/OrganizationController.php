@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Superadmin;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use App\Models\User;
 
 class OrganizationController extends Controller
@@ -229,5 +230,33 @@ class OrganizationController extends Controller
         ]);
 
         return redirect()->route('superadmin.organizations.index')->with('success', 'Coupon applied successfully. Subscription updated.');
+    }
+
+    /**
+     * Log into the specified organization's admin panel as Superadmin.
+     */
+    public function loginAs(Request $request, string $id)
+    {
+        $organization = User::where('role', 'admin')->findOrFail($id);
+
+        Auth::guard('web')->login($organization);
+        $request->session()->put('superadmin_impersonating', $organization->id);
+
+        $orgLabel = $organization->business_name ?: $organization->name;
+
+        return redirect()->route('admin.dashboard')
+            ->with('success', "Logged into {$orgLabel} as Superadmin.");
+    }
+
+    /**
+     * Exit organization impersonation and return to the Superadmin panel.
+     */
+    public function returnToSuperadmin(Request $request)
+    {
+        Auth::guard('web')->logout();
+        $request->session()->forget('superadmin_impersonating');
+
+        return redirect()->route('superadmin.organizations.index')
+            ->with('success', 'Returned to Superadmin panel.');
     }
 }
