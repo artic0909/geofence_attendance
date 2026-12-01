@@ -59,6 +59,10 @@ class BlogsController extends Controller
      */
     public function store(Request $request)
     {
+        if ($errorResponse = $this->checkImageUploadError($request)) {
+            return $errorResponse;
+        }
+
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'slug' => 'nullable|string|max:255|unique:blogs,slug',
@@ -139,6 +143,10 @@ class BlogsController extends Controller
      */
     public function update(Request $request, Blog $blog)
     {
+        if ($errorResponse = $this->checkImageUploadError($request)) {
+            return $errorResponse;
+        }
+
         $validated = $request->validate([
             'title' => 'required|string|max:255',
             'slug' => 'required|string|max:255|unique:blogs,slug,' . $blog->id,
@@ -209,5 +217,22 @@ class BlogsController extends Controller
         $blog->delete();
 
         return redirect()->route('superadmin.blogs.index')->with('success', 'Blog post deleted successfully.');
+    }
+
+    /**
+     * Provide a clear error message if PHP rejected the uploaded file before validation.
+     */
+    private function checkImageUploadError(Request $request)
+    {
+        if ($request->hasFile('image')) {
+            $file = $request->file('image');
+            if (!$file->isValid()) {
+                $maxSize = ini_get('upload_max_filesize');
+                return back()->withInput()->withErrors([
+                    'image' => 'Image upload failed: ' . $file->getErrorMessage() . " (Server upload_max_filesize limit: {$maxSize}).",
+                ]);
+            }
+        }
+        return null;
     }
 }
