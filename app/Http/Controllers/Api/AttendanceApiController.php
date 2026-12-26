@@ -261,7 +261,13 @@ class AttendanceApiController extends Controller
 
             Log::info("syncAppUsage invoked by employee {$employee->id}. Usages: " . json_encode($appUsages));
 
-            if ($appUsages !== null) {
+            $hasApps = is_array($appUsages) && (
+                !empty($appUsages['summary']) ||
+                !empty($appUsages['before_lunch']) ||
+                (!isset($appUsages['summary']) && !isset($appUsages['before_lunch']) && count($appUsages) > 0)
+            );
+
+            if ($hasApps) {
                 if ($activeAttendance) {
                     $activeAttendance->update(['app_usages' => $appUsages]);
                     Log::info("Synced app_usages to active normal attendance #{$activeAttendance->id}");
@@ -269,14 +275,28 @@ class AttendanceApiController extends Controller
                     $activeOutside->update(['app_usages' => $appUsages]);
                     Log::info("Synced app_usages to active outside attendance #{$activeOutside->id}");
                 } else {
-                    // Fallback to today's latest attendance for this employee
+                    // Fallback to today's latest attendance (normal or outside) for this employee
                     $todayAttendance = Attendance::where('employee_id', $employee->id)
                         ->where('date', now()->format('Y-m-d'))
                         ->latest('check_in')
                         ->first();
-                    if ($todayAttendance) {
-                        $todayAttendance->update(['app_usages' => $appUsages]);
-                        Log::info("Synced app_usages to today attendance #{$todayAttendance->id}");
+                    $todayOutside = OutsideAttendance::where('employee_id', $employee->id)
+                        ->where('date', now()->format('Y-m-d'))
+                        ->latest('check_in')
+                        ->first();
+
+                    $latestRecord = null;
+                    if ($todayAttendance && $todayOutside) {
+                        $latestRecord = $todayAttendance->check_in >= $todayOutside->check_in
+                            ? $todayAttendance
+                            : $todayOutside;
+                    } else {
+                        $latestRecord = $todayAttendance ?? $todayOutside;
+                    }
+
+                    if ($latestRecord) {
+                        $latestRecord->update(['app_usages' => $appUsages]);
+                        Log::info("Synced app_usages to today attendance #{$latestRecord->id}");
                     }
                 }
             }

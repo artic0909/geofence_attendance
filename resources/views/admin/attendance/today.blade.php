@@ -85,17 +85,17 @@
                         </span>
                         @php
                             $isSuperadminCheckedOut = !empty($attendance->superadmin_checked_out);
-                            $hasAppUsages = !$isSuperadminCheckedOut && !empty($attendance->app_usages);
                             $appCount = 0;
-                            if ($hasAppUsages) {
+                            if (!$isSuperadminCheckedOut && !empty($attendance->app_usages)) {
                                 if (isset($attendance->app_usages['summary']) && is_array($attendance->app_usages['summary'])) {
                                     $appCount = count($attendance->app_usages['summary']);
                                 } elseif (isset($attendance->app_usages['before_lunch']) && is_array($attendance->app_usages['before_lunch'])) {
                                     $appCount = count($attendance->app_usages['before_lunch']);
-                                } elseif (is_array($attendance->app_usages)) {
+                                } elseif (is_array($attendance->app_usages) && !isset($attendance->app_usages['summary']) && !isset($attendance->app_usages['before_lunch'])) {
                                     $appCount = count($attendance->app_usages);
                                 }
                             }
+                            $hasAppUsages = !$isSuperadminCheckedOut && $appCount > 0;
                             $siteName = $attendance->attendance_type == 'normal' 
                                 ? ($attendance->geofence->name ?? 'N/A') 
                                 : ($attendance->checkin_location ?? 'Outside');

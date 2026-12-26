@@ -187,6 +187,88 @@ class AdminApiController extends Controller
                 ? ($displayRecord->checkin_location ?? 'Outside')
                 : ($displayRecord->geofence->name ?? 'N/A');
 
+            $resolvedAppUsages = [];
+            if (!$hasSuperadminCheckout) {
+                // Pick the latest non-empty app_usages across today's sessions (or aggregate if multiple)
+                $sessionsWithUsage = $allRecords->filter(fn($r) => !empty($r->app_usages));
+                if ($sessionsWithUsage->count() === 1) {
+                    $resolvedAppUsages = $sessionsWithUsage->first()->app_usages;
+                } elseif ($sessionsWithUsage->count() > 1) {
+                    $summaryMap = [];
+                    $lunchStart = null;
+                    $lunchEnd = null;
+                    foreach ($sessionsWithUsage as $sess) {
+                        $u = $sess->app_usages;
+                        if (is_string($u)) {
+                            $u = json_decode($u, true);
+                        }
+                        if (!is_array($u)) continue;
+                        if (empty($lunchStart) && !empty($u['lunch_start_time'])) $lunchStart = $u['lunch_start_time'];
+                        if (empty($lunchEnd) && !empty($u['lunch_end_time'])) $lunchEnd = $u['lunch_end_time'];
+
+                        foreach (($u['before_lunch'] ?? []) as $app) {
+                            $pkg = $app['package_name'] ?? ($app['app_name'] ?? 'unknown');
+                            $sec = (int) ($app['usage_seconds'] ?? ($app['before_lunch_seconds'] ?? 0));
+                            if ($sec <= 0) continue;
+                            if (!isset($summaryMap[$pkg])) {
+                                $summaryMap[$pkg] = [
+                                    'package_name' => $pkg,
+                                    'app_name' => $app['app_name'] ?? $pkg,
+                                    'before_lunch_seconds' => 0,
+                                    'after_lunch_seconds' => 0,
+                                    'total_seconds' => 0,
+                                ];
+                            }
+                            $summaryMap[$pkg]['before_lunch_seconds'] += $sec;
+                            $summaryMap[$pkg]['total_seconds'] += $sec;
+                        }
+                        foreach (($u['after_lunch'] ?? []) as $app) {
+                            $pkg = $app['package_name'] ?? ($app['app_name'] ?? 'unknown');
+                            $sec = (int) ($app['usage_seconds'] ?? ($app['after_lunch_seconds'] ?? 0));
+                            if ($sec <= 0) continue;
+                            if (!isset($summaryMap[$pkg])) {
+                                $summaryMap[$pkg] = [
+                                    'package_name' => $pkg,
+                                    'app_name' => $app['app_name'] ?? $pkg,
+                                    'before_lunch_seconds' => 0,
+                                    'after_lunch_seconds' => 0,
+                                    'total_seconds' => 0,
+                                ];
+                            }
+                            $summaryMap[$pkg]['after_lunch_seconds'] += $sec;
+                            $summaryMap[$pkg]['total_seconds'] += $sec;
+                        }
+                    }
+                    if (!empty($summaryMap)) {
+                        $fmt = function ($secs) {
+                            $h = floor($secs / 3600);
+                            $m = floor(($secs % 3600) / 60);
+                            $s = $secs % 60;
+                            if ($h > 0) return "{$h}h {$m}m";
+                            if ($m > 0) return "{$m}m {$s}s";
+                            return "{$s}s";
+                        };
+                        $summaryList = [];
+                        $totalSecs = 0;
+                        foreach ($summaryMap as $item) {
+                            $item['before_lunch_formatted'] = $fmt($item['before_lunch_seconds']);
+                            $item['after_lunch_formatted'] = $fmt($item['after_lunch_seconds']);
+                            $item['total_formatted'] = $fmt($item['total_seconds']);
+                            $totalSecs += $item['total_seconds'];
+                            $summaryList[] = $item;
+                        }
+                        usort($summaryList, fn($a, $b) => $b['total_seconds'] <=> $a['total_seconds']);
+                        $resolvedAppUsages = [
+                            'summary' => $summaryList,
+                            'total_tracked_seconds' => $totalSecs,
+                            'total_tracked_formatted' => $fmt($totalSecs),
+                            'lunch_start_time' => $lunchStart,
+                            'lunch_end_time' => $lunchEnd,
+                        ];
+                    }
+                }
+            }
+
             $presentEmployeesClean[] = [
                 'id' => $employee->id,
                 'employee_id' => $employee->employee_id ?? 'N/A',
@@ -198,7 +280,7 @@ class AdminApiController extends Controller
                 'type' => ucfirst($displayRecord->attendance_type ?? 'Normal'),
                 'phone_restriction' => (bool) ($employee->phone_used_restricted ?? false),
                 'superadmin_checked_out' => $hasSuperadminCheckout,
-                'app_usages' => $hasSuperadminCheckout ? [] : ($displayRecord->app_usages ?? []),
+                'app_usages' => $resolvedAppUsages,
                 'check_in' => $earliestCheckIn,
                 'check_out' => $latestCheckOut,
                 'hours' => $hoursFormatted,
