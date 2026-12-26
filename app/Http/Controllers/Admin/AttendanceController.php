@@ -1158,7 +1158,7 @@ class AttendanceController extends Controller
 
         $record->update($updateData);
 
-        if ($superadminCheckedOut) {
+        if ($superadminCheckedOut && $checkIn->isToday()) {
             User::where('id', $record->employee_id)->update(['phone_used_restricted' => false]);
         }
 
@@ -1248,7 +1248,7 @@ class AttendanceController extends Controller
             ]));
         }
 
-        if ($checkOut !== null) {
+        if ($checkOut !== null && $checkIn->isToday()) {
             $employee->update(['phone_used_restricted' => false]);
         }
 
