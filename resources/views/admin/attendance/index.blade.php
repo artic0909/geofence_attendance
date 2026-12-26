@@ -1384,7 +1384,7 @@
             btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span> Deleting...';
 
             fetch(`{{ route('admin.attendances.delete-record') }}`, {
-                method: 'DELETE',
+                method: 'POST',
                 headers: {
                     'X-CSRF-TOKEN': '{{ csrf_token() }}',
                     'Content-Type': 'application/json',
@@ -1393,7 +1393,13 @@
                 body: JSON.stringify({ id, type })
             })
             .then(async res => {
-                const data = await res.json();
+                const text = await res.text();
+                let data = {};
+                try {
+                    data = text ? JSON.parse(text) : {};
+                } catch (_) {
+                    throw new Error(`Server returned invalid response (HTTP ${res.status})`);
+                }
                 if (!res.ok) {
                     throw new Error(data.message || 'Delete failed');
                 }
