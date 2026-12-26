@@ -23,6 +23,7 @@ class Attendance extends Model
         'check_out_lng',
         'check_out_photo',
         'status',
+        'superadmin_checked_out',
         'app_usages',
     ];
 
@@ -30,6 +31,7 @@ class Attendance extends Model
         'date' => 'date',
         'check_in' => 'datetime',
         'check_out' => 'datetime',
+        'superadmin_checked_out' => 'boolean',
         'app_usages' => 'array',
     ];
 

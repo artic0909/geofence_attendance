@@ -316,6 +316,9 @@
         tbody.innerHTML = '';
         data.dayByDay.forEach(row => {
             const tr = document.createElement('tr');
+            if (row.superadmin_checked_out) {
+                tr.classList.add('superadmin-checkout-row');
+            }
             
             const tdDate = document.createElement('td');
             tdDate.className = 'ps-4 text-start fw-semibold';

@@ -102,6 +102,11 @@
         [data-theme="dark"] .border-gray-300, [data-theme="dark"] .border-gray-200 {
             border-color: var(--admin-border) !important;
         }
+        tr.superadmin-checkout-row > td {
+            --bs-table-bg: rgba(135, 206, 250, 0.5);
+            --bs-table-accent-bg: rgba(135, 206, 250, 0.5);
+            background-color: rgba(135, 206, 250, 0.5) !important;
+        }
     </style>
     @stack('styles')
     

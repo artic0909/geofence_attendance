@@ -182,6 +182,7 @@ class AdminApiController extends Controller
             }
 
             $displayRecord = $lastRecord;
+            $hasSuperadminCheckout = $allRecords->contains(fn($r) => (bool) ($r->superadmin_checked_out ?? false));
             $location = ($displayRecord->attendance_type == 'outside')
                 ? ($displayRecord->checkin_location ?? 'Outside')
                 : ($displayRecord->geofence->name ?? 'N/A');
@@ -196,7 +197,8 @@ class AdminApiController extends Controller
                 
                 'type' => ucfirst($displayRecord->attendance_type ?? 'Normal'),
                 'phone_restriction' => (bool) ($employee->phone_used_restricted ?? false),
-                'app_usages' => $displayRecord->app_usages ?? [],
+                'superadmin_checked_out' => $hasSuperadminCheckout,
+                'app_usages' => $hasSuperadminCheckout ? [] : ($displayRecord->app_usages ?? []),
                 'check_in' => $earliestCheckIn,
                 'check_out' => $latestCheckOut,
                 'hours' => $hoursFormatted,

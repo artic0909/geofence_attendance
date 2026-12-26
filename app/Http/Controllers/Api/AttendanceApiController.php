@@ -400,6 +400,8 @@ class AttendanceApiController extends Controller
                 $totalTimeFormatted = "{$h}h {$m}m";
                 $totalHoursFormatted = sprintf('%02d:%02d:%02d', $h, floor(($totalWorkedSeconds % 3600) / 60), $s);
 
+                $hasSuperadminCheckout = $sorted->contains(fn($att) => (bool) ($att->superadmin_checked_out ?? false));
+
                 $merged = clone $lastSession;
                 $merged->check_in = $earliestCheckIn;
                 $merged->check_out = $latestCheckOut;
@@ -414,8 +416,17 @@ class AttendanceApiController extends Controller
                 $merged->checkin_loc = $firstSession->checkin_loc;
                 $merged->checkout_loc = $lastSession->checkout_loc;
                 $merged->punches_count = count($formattedSessions);
+                $merged->superadmin_checked_out = $hasSuperadminCheckout;
+                if ($hasSuperadminCheckout) {
+                    foreach ($formattedSessions as &$fs) {
+                        $fs['app_usages'] = [];
+                    }
+                    unset($fs);
+                }
                 $merged->sessions = $formattedSessions;
-                $merged->app_usages = $this->aggregateAppUsagesAcrossSessions($sorted) ?? ($lastSession->app_usages ?? []);
+                $merged->app_usages = $hasSuperadminCheckout
+                    ? []
+                    : ($this->aggregateAppUsagesAcrossSessions($sorted) ?? ($lastSession->app_usages ?? []));
 
                 return $merged;
             })->sortByDesc(function ($attendance) {

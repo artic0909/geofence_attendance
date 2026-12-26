@@ -25,6 +25,7 @@ class OutsideAttendance extends Model
         'checkout_location',
         'reason',
         'status',
+        'superadmin_checked_out',
         'app_usages',
     ];
 
@@ -32,6 +33,7 @@ class OutsideAttendance extends Model
         'date' => 'date',
         'check_in' => 'datetime',
         'check_out' => 'datetime',
+        'superadmin_checked_out' => 'boolean',
         'app_usages' => 'array',
     ];
 

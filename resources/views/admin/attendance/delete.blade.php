@@ -115,14 +115,15 @@
         </thead>
         <tbody>
             @foreach($attendances as $attendance)
-            <tr>
+            <tr class="{{ !empty($attendance->superadmin_checked_out) ? 'superadmin-checkout-row' : '' }}">
                 <td>{{ $loop->iteration }}</td>
                 <td>
                     <span class="badge {{ $attendance->attendance_type == 'outside' ? 'text-bg-warning' : 'text-bg-success' }}">
                         {{ ucfirst($attendance->attendance_type) }}
                     </span>
                     @php
-                        $hasAppUsages = !empty($attendance->app_usages);
+                        $isSuperadminCheckedOut = !empty($attendance->superadmin_checked_out);
+                        $hasAppUsages = !$isSuperadminCheckedOut && !empty($attendance->app_usages);
                         $appCount = 0;
                         if ($hasAppUsages) {
                             if (isset($attendance->app_usages['summary']) && is_array($attendance->app_usages['summary'])) {
@@ -144,7 +145,7 @@
                             <i class="bi bi-phone"></i> App Usage ({{ $appCount }})
                         </button>
                     </div>
-                    @elseif($attendance->employee->phone_used_restricted)
+                    @elseif(!$isSuperadminCheckedOut && $attendance->employee->phone_used_restricted)
                     <div class="mt-1">
                         <span class="badge text-bg-secondary bg-opacity-25 text-secondary border border-secondary border-opacity-25" style="font-size: 10px;" title="Phone Restriction Enabled">
                             <i class="bi bi-phone-vibrate me-1"></i> Monitored

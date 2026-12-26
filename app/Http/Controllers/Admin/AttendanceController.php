@@ -47,7 +47,7 @@ class AttendanceController extends Controller
         ->select([
             'id', 'admin_id', 'employee_id', 'geofence_id',
             'date', 'check_in', 'check_in_photo', 'check_out',
-            'check_out_photo', 'status'
+            'check_out_photo', 'status', 'superadmin_checked_out'
         ])
         ->where('admin_id', $adminId);
 
@@ -58,7 +58,7 @@ class AttendanceController extends Controller
         ->select([
             'id', 'admin_id', 'employee_id',
             'date', 'check_in', 'check_in_photo', 'check_out',
-            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status'
+            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status', 'superadmin_checked_out'
         ])
         ->where('admin_id', $adminId);
 
@@ -399,12 +399,17 @@ class AttendanceController extends Controller
                         $totals['A']++;
                     }
 
+                    $isSuperadminCheckedOut = $allDayAttendances->contains(function ($att) {
+                        return (bool) ($att->superadmin_checked_out ?? false);
+                    });
+
                     $dayByDay[] = [
                         'date' => $currentDate->format('d/m/Y'),
                         'site_name' => $siteName,
                         'status' => $status,
                         'hours' => $hoursDisplay,
-                        'ot' => $otDisplay
+                        'ot' => $otDisplay,
+                        'superadmin_checked_out' => $isSuperadminCheckedOut,
                     ];
 
                     $currentDate->addDay();
@@ -453,7 +458,7 @@ class AttendanceController extends Controller
         ->select([
             'id', 'admin_id', 'employee_id', 'geofence_id',
             'date', 'check_in', 'check_in_photo', 'check_out',
-            'check_out_photo', 'status'
+            'check_out_photo', 'status', 'superadmin_checked_out'
         ])
         ->where('admin_id', $adminId)
         ->where('date', $todayStr);
@@ -464,7 +469,7 @@ class AttendanceController extends Controller
         ->select([
             'id', 'admin_id', 'employee_id',
             'date', 'check_in', 'check_in_photo', 'check_out',
-            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status'
+            'check_out_photo', 'checkin_location', 'checkout_location', 'reason', 'status', 'superadmin_checked_out'
         ])
         ->where('admin_id', $adminId)
         ->where('date', $todayStr);
@@ -794,6 +799,10 @@ class AttendanceController extends Controller
             $secs = (int) ($totalWorkedSeconds % 60);
             $formattedTotalHours = sprintf('%02d:%02d:%02d', $hours, $mins, $secs);
 
+            $hasSuperadminCheckout = $sorted->contains(function ($att) {
+                return (bool) ($att->superadmin_checked_out ?? false);
+            });
+
             $merged = clone $lastSession;
             $merged->check_in = $earliestCheckIn;
             $merged->check_out = $latestCheckOut;
@@ -803,7 +812,8 @@ class AttendanceController extends Controller
             $merged->total_worked_seconds = $totalWorkedSeconds;
             $merged->punches_count = $sorted->count();
             $merged->sessions = $sorted;
-            $merged->app_usages = $aggregateUsages ? $this->aggregateAppUsagesAcrossSessions($sorted) : null;
+            $merged->superadmin_checked_out = $hasSuperadminCheckout;
+            $merged->app_usages = ($aggregateUsages && !$hasSuperadminCheckout) ? $this->aggregateAppUsagesAcrossSessions($sorted) : null;
 
             return $merged;
         })->values();
@@ -842,6 +852,13 @@ class AttendanceController extends Controller
 
         foreach ($items as $item) {
             $sessions = !empty($item->sessions) ? $item->sessions : collect([$item]);
+            if (!empty($item->superadmin_checked_out)) {
+                foreach ($sessions as $session) {
+                    $session->app_usages = null;
+                }
+                $item->app_usages = null;
+                continue;
+            }
             foreach ($sessions as $session) {
                 if (($session->attendance_type ?? 'normal') === 'outside') {
                     $session->app_usages = $outsideUsages->get($session->id);
@@ -1095,6 +1112,13 @@ class AttendanceController extends Controller
             $checkOut = \Carbon\Carbon::parse($validated['check_out_date'] . ' 00:00:00');
         }
 
+        $superadminCheckedOut = (bool) ($record->superadmin_checked_out ?? false);
+        if ($checkOut === null) {
+            $superadminCheckedOut = false;
+        } elseif (empty($record->check_out) || !$checkOut->equalTo(\Carbon\Carbon::parse($record->check_out))) {
+            $superadminCheckedOut = true;
+        }
+
         $updateData = [
             'date' => $checkIn->toDateString(),
             'check_in' => $checkIn,
@@ -1103,6 +1127,7 @@ class AttendanceController extends Controller
             'check_out' => $checkOut,
             'check_out_lat' => $request->filled('check_out_lat') ? $validated['check_out_lat'] : null,
             'check_out_lng' => $request->filled('check_out_lng') ? $validated['check_out_lng'] : null,
+            'superadmin_checked_out' => $superadminCheckedOut,
         ];
 
         // Handle check-in photo replacement or removal
@@ -1132,6 +1157,10 @@ class AttendanceController extends Controller
         }
 
         $record->update($updateData);
+
+        if ($superadminCheckedOut) {
+            User::where('id', $record->employee_id)->update(['phone_used_restricted' => false]);
+        }
 
         return response()->json([
             'message' => 'Attendance record updated successfully.',
@@ -1203,6 +1232,7 @@ class AttendanceController extends Controller
             'check_out_lng' => $request->filled('check_out_lng') ? $validated['check_out_lng'] : null,
             'check_out_photo' => $checkOutPhotoPath,
             'status' => 'present',
+            'superadmin_checked_out' => $checkOut !== null,
         ];
 
         if ($validated['type'] === 'outside') {
@@ -1216,6 +1246,10 @@ class AttendanceController extends Controller
             Attendance::create(array_merge($commonData, [
                 'geofence_id' => $geofence->id,
             ]));
+        }
+
+        if ($checkOut !== null) {
+            $employee->update(['phone_used_restricted' => false]);
         }
 
         return response()->json([
