@@ -1158,10 +1158,6 @@ class AttendanceController extends Controller
 
         $record->update($updateData);
 
-        if ($superadminCheckedOut && $checkIn->isToday()) {
-            User::where('id', $record->employee_id)->update(['phone_used_restricted' => false]);
-        }
-
         return response()->json([
             'message' => 'Attendance record updated successfully.',
         ]);
@@ -1246,10 +1242,6 @@ class AttendanceController extends Controller
             Attendance::create(array_merge($commonData, [
                 'geofence_id' => $geofence->id,
             ]));
-        }
-
-        if ($checkOut !== null && $checkIn->isToday()) {
-            $employee->update(['phone_used_restricted' => false]);
         }
 
         return response()->json([
