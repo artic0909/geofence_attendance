@@ -265,32 +265,43 @@
         const ctx = window._currentAppUsageExport;
         if (!ctx) return;
 
-        const { employeeName, siteName, empCode, attendanceDate, appsList, totalAllSeconds, lunchSeconds, netSeconds, lunchStart, lunchEnd } = ctx;
+        const { employeeName, employeePhone, siteName, empCode, attendanceDate, appsList, totalAllSeconds, lunchSeconds, netSeconds, lunchStart, lunchEnd } = ctx;
         const lunchWindowText = fmtLunchWindowText(lunchStart, lunchEnd);
 
-        const summaryRows = appsList.map((item, idx) => `
-            <tr>
-                <td style="text-align: center; border: 1px solid #CBD5E1; padding: 6px;">${idx + 1}</td>
-                <td style="border: 1px solid #CBD5E1; padding: 6px; font-weight: bold;">${item.app_name}</td>
-                <td style="border: 1px solid #CBD5E1; padding: 6px; color: #64748B;">${item.package_name || ''}</td>
-                <td style="text-align: center; border: 1px solid #CBD5E1; padding: 6px;">${item.sessions_count || (item.sessions ? item.sessions.length : 0)}</td>
-                <td style="text-align: center; border: 1px solid #CBD5E1; padding: 6px; color: #DC2626; font-weight: bold;">${fmtAppDuration(item.lunch_seconds || 0)}</td>
-                <td style="text-align: center; border: 1px solid #CBD5E1; padding: 6px; font-weight: bold;">${item.total_formatted || fmtAppDuration(item.total_seconds || 0)}</td>
-            </tr>
-        `).join('');
+        const summaryRows = appsList.map((item, idx) => {
+            const hasLunch = (item.lunch_seconds || 0) > 0;
+            const rowBg = hasLunch ? 'background-color: #FEF2F2;' : '';
+            const nameColor = hasLunch ? 'color: #B91C1C;' : 'color: #0F172A;';
+            const opens = item.sessions_count || (item.sessions ? item.sessions.length : 0);
+            const lunchFmt = hasLunch ? fmtAppDuration(item.lunch_seconds) : '-';
+            const totalFmt = item.total_formatted || fmtAppDuration(item.total_seconds || 0);
+
+            return `
+                <tr style="${rowBg}">
+                    <td style="text-align: center; border: 1px solid #CBD5E1; padding: 7px;">${idx + 1}</td>
+                    <td style="border: 1px solid #CBD5E1; padding: 7px; font-weight: bold; ${nameColor}">${item.app_name}</td>
+                    <td style="border: 1px solid #CBD5E1; padding: 7px; color: #64748B; mso-number-format:'\\@';">${item.package_name || ''}</td>
+                    <td style="text-align: center; border: 1px solid #CBD5E1; padding: 7px; mso-number-format:'\\@';">${opens > 0 ? opens + 'x' : '-'}</td>
+                    <td style="text-align: center; border: 1px solid #CBD5E1; padding: 7px; ${hasLunch ? 'color: #DC2626; font-weight: bold;' : 'color: #94A3B8;'} mso-number-format:'\\@';">${lunchFmt}</td>
+                    <td style="text-align: center; border: 1px solid #CBD5E1; padding: 7px; font-weight: bold; ${nameColor} mso-number-format:'\\@';">${totalFmt}</td>
+                </tr>
+            `;
+        }).join('');
 
         let sessionBreakdownRows = '';
+        let logIdx = 1;
         appsList.forEach(item => {
             (item.sessions || []).forEach(s => {
                 const isLunch = Boolean(s.is_during_lunch);
-                const bg = isLunch ? 'background-color: #FEE2E2; color: #B91C1C; font-weight: bold;' : '';
+                const bg = isLunch ? 'background-color: #FEE2E2; color: #B91C1C; font-weight: bold;' : 'color: #1E293B;';
                 sessionBreakdownRows += `
                     <tr>
-                        <td style="border: 1px solid #CBD5E1; padding: 5px; ${bg}">${item.app_name}</td>
-                        <td style="border: 1px solid #CBD5E1; padding: 5px; text-align: center; ${bg}">${fmtAppTime12h(s.start_time)}</td>
-                        <td style="border: 1px solid #CBD5E1; padding: 5px; text-align: center; ${bg}">${fmtAppTime12h(s.end_time)}</td>
-                        <td style="border: 1px solid #CBD5E1; padding: 5px; text-align: center; ${bg}">${s.duration_formatted || fmtAppDuration(s.duration_seconds)}</td>
-                        <td colspan="2" style="border: 1px solid #CBD5E1; padding: 5px; text-align: center; ${bg}">${isLunch ? 'DURING LUNCH' : 'Normal'}</td>
+                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 6px; ${bg}">${logIdx++}</td>
+                        <td style="border: 1px solid #CBD5E1; padding: 6px; font-weight: bold; ${bg}">${item.app_name}</td>
+                        <td style="border: 1px solid #CBD5E1; padding: 6px; text-align: center; mso-number-format:'\\@'; ${bg}">${fmtAppTime12h(s.start_time)}</td>
+                        <td style="border: 1px solid #CBD5E1; padding: 6px; text-align: center; mso-number-format:'\\@'; ${bg}">${fmtAppTime12h(s.end_time)}</td>
+                        <td style="border: 1px solid #CBD5E1; padding: 6px; text-align: center; mso-number-format:'\\@'; ${bg}">${s.duration_formatted || fmtAppDuration(s.duration_seconds)}</td>
+                        <td style="border: 1px solid #CBD5E1; padding: 6px; text-align: center; ${bg}">${isLunch ? 'DURING LUNCH (RED)' : 'Normal'}</td>
                     </tr>
                 `;
             });
@@ -298,50 +309,84 @@
 
         const html = `
             <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel" xmlns="http://www.w3.org/TR/REC-html40">
-            <head><meta charset="utf-8"><style>body{font-family:Calibri,sans-serif;}table{border-collapse:collapse;width:100%;}</style></head>
+            <head>
+                <meta charset="utf-8">
+                <style>
+                    body { font-family: Calibri, Arial, sans-serif; }
+                    table { border-collapse: collapse; width: 100%; }
+                    th, td { font-family: Calibri, Arial, sans-serif; font-size: 11pt; vertical-align: middle; }
+                </style>
+            </head>
             <body>
                 <table>
-                    <tr><th colspan="6" style="background-color:#1E3A8A;color:#FFFFFF;font-size:15pt;padding:12px;">APP USAGE BREAKDOWN REPORT</th></tr>
+                    <colgroup>
+                        <col width="55">
+                        <col width="190">
+                        <col width="240">
+                        <col width="110">
+                        <col width="125">
+                        <col width="130">
+                    </colgroup>
                     <tr>
-                        <td style="background:#F1F5F9;font-weight:bold;padding:6px;border:1px solid #E2E8F0;">Employee:</td>
-                        <td colspan="2" style="padding:6px;border:1px solid #E2E8F0;">${employeeName || 'N/A'}</td>
-                        <td style="background:#F1F5F9;font-weight:bold;padding:6px;border:1px solid #E2E8F0;">Emp Code:</td>
-                        <td colspan="2" style="padding:6px;border:1px solid #E2E8F0;">${empCode || 'N/A'}</td>
-                    </tr>
-                    <tr>
-                        <td style="background:#F1F5F9;font-weight:bold;padding:6px;border:1px solid #E2E8F0;">Site:</td>
-                        <td colspan="2" style="padding:6px;border:1px solid #E2E8F0;">${siteName || 'N/A'}</td>
-                        <td style="background:#F1F5F9;font-weight:bold;padding:6px;border:1px solid #E2E8F0;">Date / Lunch:</td>
-                        <td colspan="2" style="padding:6px;border:1px solid #E2E8F0;">${attendanceDate || 'N/A'} (${lunchWindowText})</td>
+                        <th colspan="6" style="background-color:#1E3A8A;color:#FFFFFF;font-size:15pt;font-weight:bold;text-align:center;padding:12px;height:36px;">
+                            APP USAGE BREAKDOWN REPORT
+                        </th>
                     </tr>
                     <tr><td colspan="6"></td></tr>
-                    <tr style="background-color: #1E40AF; color: #FFFFFF; font-weight: bold; text-align: center;">
+                    <tr>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Employee:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;font-weight:bold;color:#0F172A;">${employeeName || 'N/A'}</td>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Emp Code:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;mso-number-format:'\\@';">${empCode || 'N/A'}</td>
+                    </tr>
+                    <tr>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Phone:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;mso-number-format:'\\@';">${employeePhone || 'N/A'}</td>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Site:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;">${siteName || 'N/A'}</td>
+                    </tr>
+                    <tr>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Date:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;mso-number-format:'\\@';">${attendanceDate || 'N/A'}</td>
+                        <td style="background:#F1F5F9;font-weight:bold;padding:7px;border:1px solid #CBD5E1;">Site Lunch Time:</td>
+                        <td colspan="2" style="padding:7px;border:1px solid #CBD5E1;color:#DC2626;font-weight:bold;">${lunchWindowText}</td>
+                    </tr>
+                    <tr>
+                        <td style="background:#EFF6FF;font-weight:bold;padding:7px;border:1px solid #CBD5E1;color:#1E40AF;">Total Usage:</td>
+                        <td style="padding:7px;border:1px solid #CBD5E1;font-weight:bold;color:#1E40AF;mso-number-format:'\\@';">${fmtAppDuration(totalAllSeconds)}</td>
+                        <td style="background:#FEF2F2;font-weight:bold;padding:7px;border:1px solid #CBD5E1;color:#DC2626;">Lunch Time (Red): ${fmtAppDuration(lunchSeconds)}</td>
+                        <td colspan="2" style="background:#ECFDF5;font-weight:bold;padding:7px;border:1px solid #CBD5E1;color:#047857;text-align:right;">Minus Lunch Time:</td>
+                        <td style="background:#ECFDF5;padding:7px;border:1px solid #CBD5E1;font-weight:bold;color:#047857;text-align:center;mso-number-format:'\\@';">${fmtAppDuration(netSeconds)}</td>
+                    </tr>
+                    <tr><td colspan="6"></td></tr>
+                    <tr style="background-color: #1E40AF; color: #FFFFFF; font-weight: bold; text-align: center; height: 30px;">
                         <th style="border: 1px solid #3B82F6; padding: 8px;">SL</th>
                         <th style="border: 1px solid #3B82F6; padding: 8px; text-align: left;">App Name</th>
                         <th style="border: 1px solid #3B82F6; padding: 8px; text-align: left;">Package Name</th>
                         <th style="border: 1px solid #3B82F6; padding: 8px;">Opens</th>
-                        <th style="border: 1px solid #3B82F6; padding: 8px;">During Lunch</th>
+                        <th style="border: 1px solid #3B82F6; padding: 8px;">Lunch Usage</th>
                         <th style="border: 1px solid #3B82F6; padding: 8px;">Total Time</th>
                     </tr>
                     ${summaryRows}
                     <tr style="background-color: #F8FAFC; font-weight: bold;">
                         <td colspan="4" style="text-align: right; border: 1px solid #CBD5E1; padding: 8px;">TOTAL APP USAGE:</td>
-                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #DC2626;">${fmtAppDuration(lunchSeconds)}</td>
-                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #1E40AF;">${fmtAppDuration(totalAllSeconds)}</td>
+                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #DC2626; mso-number-format:'\\@';">${fmtAppDuration(lunchSeconds)}</td>
+                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #1E40AF; mso-number-format:'\\@';">${fmtAppDuration(totalAllSeconds)}</td>
                     </tr>
                     <tr style="background-color: #ECFDF5; font-weight: bold;">
                         <td colspan="5" style="text-align: right; border: 1px solid #CBD5E1; padding: 8px; color: #047857;">MINUS LUNCH TIME (NET USAGE):</td>
-                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #047857;">${fmtAppDuration(netSeconds)}</td>
+                        <td style="text-align: center; border: 1px solid #CBD5E1; padding: 8px; color: #047857; mso-number-format:'\\@';">${fmtAppDuration(netSeconds)}</td>
                     </tr>
                     ${sessionBreakdownRows ? `
                         <tr><td colspan="6"></td></tr>
-                        <tr><th colspan="6" style="background-color: #334155; color: #FFFFFF; padding: 8px; text-align: left;">DETAILED START / END SESSION LOGS</th></tr>
-                        <tr style="background-color: #E2E8F0; font-weight: bold; text-align: center;">
+                        <tr><th colspan="6" style="background-color: #334155; color: #FFFFFF; padding: 9px; text-align: left; font-size: 12pt;">DETAILED START / END SESSION LOGS (${logIdx - 1} Sessions)</th></tr>
+                        <tr style="background-color: #E2E8F0; font-weight: bold; text-align: center; height: 28px;">
+                            <th style="border: 1px solid #CBD5E1; padding: 6px;">SL</th>
                             <th style="border: 1px solid #CBD5E1; padding: 6px; text-align: left;">App Name</th>
                             <th style="border: 1px solid #CBD5E1; padding: 6px;">Start Time</th>
                             <th style="border: 1px solid #CBD5E1; padding: 6px;">End Time</th>
                             <th style="border: 1px solid #CBD5E1; padding: 6px;">Duration</th>
-                            <th colspan="2" style="border: 1px solid #CBD5E1; padding: 6px;">Status</th>
+                            <th style="border: 1px solid #CBD5E1; padding: 6px;">Window Status</th>
                         </tr>
                         ${sessionBreakdownRows}
                     ` : ''}
