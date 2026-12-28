@@ -736,13 +736,79 @@ class AttendanceApiController extends Controller
     }
 
     /**
-     * Merge existing (e.g. before-lunch) app usages with checkout app usages
-     * so before-lunch tracking is never erased when employee checks out.
+     * Merge existing app usages with incoming app usages.
+     * Supports v2 session-level tracking as well as legacy before/after lunch payloads.
      */
     private function mergeAppUsages($existing, $incoming)
     {
         if (empty($existing)) return $incoming;
         if (empty($incoming)) return $existing;
+
+        // If incoming is v2 session-level payload, merge apps & sessions cleanly
+        if (isset($incoming['apps']) || ($incoming['version'] ?? 1) >= 2) {
+            if (!isset($existing['apps']) && ($existing['version'] ?? 1) < 2) {
+                return $incoming;
+            }
+
+            $appsMap = [];
+            foreach ([$existing['apps'] ?? [], $incoming['apps'] ?? []] as $appsList) {
+                foreach ($appsList as $app) {
+                    $pkg = $app['package_name'] ?? ($app['app_name'] ?? 'unknown');
+                    $name = $app['app_name'] ?? $pkg;
+                    if (!isset($appsMap[$pkg])) {
+                        $appsMap[$pkg] = [
+                            'package_name' => $pkg,
+                            'app_name' => $name,
+                            'sessions_map' => [],
+                        ];
+                    }
+                    foreach ($app['sessions'] ?? [] as $sess) {
+                        $key = ($sess['start_time'] ?? '') . '|' . ($sess['end_time'] ?? '');
+                        if ($key !== '|') {
+                            $appsMap[$pkg]['sessions_map'][$key] = $sess;
+                        }
+                    }
+                }
+            }
+
+            $mergedApps = [];
+            $totalTracked = 0;
+            foreach ($appsMap as $pkg => $data) {
+                $sessions = array_values($data['sessions_map']);
+                usort($sessions, fn($a, $b) => strcmp($a['start_time'] ?? '', $b['start_time'] ?? ''));
+                $appTotal = 0;
+                foreach ($sessions as &$s) {
+                    $sec = (int) ($s['duration_seconds'] ?? 0);
+                    $appTotal += $sec;
+                    $s['duration_formatted'] = $this->formatSeconds($sec);
+                }
+                unset($s);
+                if ($appTotal <= 0 && empty($sessions)) continue;
+                $totalTracked += $appTotal;
+                $mergedApps[] = [
+                    'package_name' => $pkg,
+                    'app_name' => $data['app_name'],
+                    'total_seconds' => $appTotal,
+                    'total_formatted' => $this->formatSeconds($appTotal),
+                    'sessions_count' => count($sessions),
+                    'sessions' => $sessions,
+                ];
+            }
+
+            usort($mergedApps, fn($a, $b) => $b['total_seconds'] <=> $a['total_seconds']);
+
+            return [
+                'version' => 2,
+                'tracking_start' => $existing['tracking_start'] ?? ($incoming['tracking_start'] ?? null),
+                'tracking_end' => $incoming['tracking_end'] ?? ($existing['tracking_end'] ?? null),
+                'lunch_start_time' => $incoming['lunch_start_time'] ?? ($existing['lunch_start_time'] ?? null),
+                'lunch_end_time' => $incoming['lunch_end_time'] ?? ($existing['lunch_end_time'] ?? null),
+                'apps' => $mergedApps,
+                'summary' => $mergedApps,
+                'total_tracked_seconds' => $totalTracked,
+                'total_tracked_formatted' => $this->formatSeconds($totalTracked),
+            ];
+        }
 
         $existingBefore = $existing['before_lunch'] ?? [];
         $incomingBefore = $incoming['before_lunch'] ?? [];
@@ -817,11 +883,27 @@ class AttendanceApiController extends Controller
     private function aggregateAppUsagesAcrossSessions($sessions)
     {
         $summaryMap = [];
+        $v2AppsMap = [];
+        $hasV2 = false;
         $lunchStart = null;
         $lunchEnd = null;
+        $attendanceDate = null;
         $hasAnyUsage = false;
 
         foreach ($sessions as $session) {
+            if (empty($attendanceDate) && !empty($session->date)) {
+                $attendanceDate = is_string($session->date) ? substr($session->date, 0, 10) : $session->date->format('Y-m-d');
+            }
+            // Prefer site's dynamic lunch_start_time & lunch_end_time from geofence
+            if ($session->relationLoaded('geofence') && $session->geofence) {
+                if (empty($lunchStart) && !empty($session->geofence->lunch_start_time)) {
+                    $lunchStart = $session->geofence->lunch_start_time;
+                }
+                if (empty($lunchEnd) && !empty($session->geofence->lunch_end_time)) {
+                    $lunchEnd = $session->geofence->lunch_end_time;
+                }
+            }
+
             $usages = $session->app_usages;
             if (empty($usages)) continue;
 
@@ -838,6 +920,28 @@ class AttendanceApiController extends Controller
             }
             if (empty($lunchEnd) && !empty($usages['lunch_end_time'])) {
                 $lunchEnd = $usages['lunch_end_time'];
+            }
+
+            if (isset($usages['apps']) || ($usages['version'] ?? 1) >= 2) {
+                $hasV2 = true;
+                foreach ($usages['apps'] ?? [] as $app) {
+                    $pkg = $app['package_name'] ?? ($app['app_name'] ?? 'unknown');
+                    $name = $app['app_name'] ?? $pkg;
+                    if (!isset($v2AppsMap[$pkg])) {
+                        $v2AppsMap[$pkg] = [
+                            'package_name' => $pkg,
+                            'app_name' => $name,
+                            'sessions_map' => [],
+                        ];
+                    }
+                    foreach ($app['sessions'] ?? [] as $sess) {
+                        $key = ($sess['start_time'] ?? '') . '|' . ($sess['end_time'] ?? '');
+                        if ($key !== '|') {
+                            $v2AppsMap[$pkg]['sessions_map'][$key] = $sess;
+                        }
+                    }
+                }
+                continue;
             }
 
             $beforeList = $usages['before_lunch'] ?? [];
@@ -887,8 +991,79 @@ class AttendanceApiController extends Controller
             }
         }
 
-        if (!$hasAnyUsage && empty($summaryMap)) {
+        if (!$hasAnyUsage && empty($summaryMap) && empty($v2AppsMap)) {
             return null;
+        }
+
+        if ($hasV2) {
+            $lunchStartTs = ($attendanceDate && $lunchStart) ? strtotime($attendanceDate . ' ' . $lunchStart) : null;
+            $lunchEndTs = ($attendanceDate && $lunchEnd) ? strtotime($attendanceDate . ' ' . $lunchEnd) : null;
+            $hasValidLunch = $lunchStartTs && $lunchEndTs && $lunchEndTs > $lunchStartTs;
+
+            $finalApps = [];
+            $totalTrackedSeconds = 0;
+            $lunchTrackedSeconds = 0;
+
+            foreach ($v2AppsMap as $pkg => $data) {
+                $appSessions = array_values($data['sessions_map']);
+                usort($appSessions, fn($a, $b) => strcmp($a['start_time'] ?? '', $b['start_time'] ?? ''));
+
+                $appTotalSec = 0;
+                $appLunchSec = 0;
+                foreach ($appSessions as &$s) {
+                    $sec = (int) ($s['duration_seconds'] ?? 0);
+                    $appTotalSec += $sec;
+                    $s['duration_formatted'] = $this->formatSeconds($sec);
+
+                    $overlapSec = 0;
+                    if ($hasValidLunch && !empty($s['start_time']) && !empty($s['end_time'])) {
+                        $sStart = strtotime($s['start_time']);
+                        $sEnd = strtotime($s['end_time']);
+                        if ($sStart && $sEnd && $sEnd > $sStart) {
+                            $overlapStart = max($sStart, $lunchStartTs);
+                            $overlapEnd = min($sEnd, $lunchEndTs);
+                            if ($overlapEnd > $overlapStart) {
+                                $overlapSec = $overlapEnd - $overlapStart;
+                            }
+                        }
+                    }
+                    $s['is_during_lunch'] = $overlapSec > 0;
+                    $s['lunch_overlap_seconds'] = $overlapSec;
+                    $appLunchSec += $overlapSec;
+                }
+                unset($s);
+
+                $totalTrackedSeconds += $appTotalSec;
+                $lunchTrackedSeconds += $appLunchSec;
+
+                $finalApps[] = [
+                    'package_name' => $pkg,
+                    'app_name' => $data['app_name'],
+                    'total_seconds' => $appTotalSec,
+                    'total_formatted' => $this->formatSeconds($appTotalSec),
+                    'lunch_seconds' => $appLunchSec,
+                    'lunch_formatted' => $this->formatSeconds($appLunchSec),
+                    'sessions_count' => count($appSessions),
+                    'sessions' => $appSessions,
+                ];
+            }
+
+            usort($finalApps, fn($a, $b) => $b['total_seconds'] <=> $a['total_seconds']);
+            $netTrackedSeconds = max(0, $totalTrackedSeconds - $lunchTrackedSeconds);
+
+            return [
+                'version' => 2,
+                'apps' => $finalApps,
+                'summary' => $finalApps,
+                'total_tracked_seconds' => $totalTrackedSeconds,
+                'total_tracked_formatted' => $this->formatSeconds($totalTrackedSeconds),
+                'lunch_tracked_seconds' => $lunchTrackedSeconds,
+                'lunch_tracked_formatted' => $this->formatSeconds($lunchTrackedSeconds),
+                'net_tracked_seconds' => $netTrackedSeconds,
+                'net_tracked_formatted' => $this->formatSeconds($netTrackedSeconds),
+                'lunch_start_time' => $lunchStart,
+                'lunch_end_time' => $lunchEnd,
+            ];
         }
 
         $finalBeforeList = [];
@@ -950,10 +1125,16 @@ class AttendanceApiController extends Controller
 
     private function formatSeconds($sec)
     {
-        $sec = (int) $sec;
-        if ($sec < 60) return $sec . 's';
-        $m = floor($sec / 60);
+        $sec = max(0, (int) $sec);
+        $h = (int) floor($sec / 3600);
+        $m = (int) floor(($sec % 3600) / 60);
         $s = $sec % 60;
-        return $s > 0 ? "{$m}m {$s}s" : "{$m}m";
+        if ($h > 0) {
+            return "{$h}h {$m}m {$s}s";
+        }
+        if ($m > 0) {
+            return "{$m}m {$s}s";
+        }
+        return "{$s}s";
     }
 }

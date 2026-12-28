@@ -814,6 +814,7 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="{{ asset('admin_assets/js/xlsx.bundle.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/select2@4.1.0-rc.0/dist/js/select2.min.js"></script>
+@include('admin.attendance.partials.app_usage_modal')
 <script>
     $(document).ready(function() {
         $('.select2').select2({
