@@ -105,7 +105,9 @@
                             $isSuperadminCheckedOut = !empty($attendance->superadmin_checked_out);
                             $appCount = 0;
                             if (!$isSuperadminCheckedOut && !empty($attendance->app_usages)) {
-                                if (isset($attendance->app_usages['summary']) && is_array($attendance->app_usages['summary'])) {
+                                if (isset($attendance->app_usages['apps']) && is_array($attendance->app_usages['apps'])) {
+                                    $appCount = count($attendance->app_usages['apps']);
+                                } elseif (isset($attendance->app_usages['summary']) && is_array($attendance->app_usages['summary'])) {
                                     $appCount = count($attendance->app_usages['summary']);
                                 } elseif (isset($attendance->app_usages['before_lunch']) && is_array($attendance->app_usages['before_lunch'])) {
                                     $appCount = count($attendance->app_usages['before_lunch']);
