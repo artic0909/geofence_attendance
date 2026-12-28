@@ -535,8 +535,8 @@ class AttendanceApiController extends Controller
         $checkedInGeofenceName = ($activeAttendance && $activeAttendance->check_in) ? ($activeAttendance->geofence->name ?? null) : null;
 
         $activeCheckInTime = ($activeAttendance && $activeAttendance->check_in) 
-            ? $activeAttendance->check_in->toIso8601String() 
-            : (($activeOutside && $activeOutside->check_in) ? $activeOutside->check_in->toIso8601String() : null);
+            ? $activeAttendance->check_in->format('Y-m-d\TH:i:s') 
+            : (($activeOutside && $activeOutside->check_in) ? $activeOutside->check_in->format('Y-m-d\TH:i:s') : null);
 
         return response()->json([
             'employee_name' => $user->name,
