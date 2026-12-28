@@ -125,7 +125,7 @@
                                 <i class="bi bi-phone"></i> App Usage ({{ $appCount }})
                             </button>
                         </div>
-                        @elseif(!$isSuperadminCheckedOut && $attendance->employee->phone_used_restricted)
+                        @elseif(!$isSuperadminCheckedOut && empty($attendance->check_out) && $attendance->employee->phone_used_restricted)
                         <div class="mt-1">
                             <span class="badge text-bg-secondary bg-opacity-25 text-secondary border border-secondary border-opacity-25" style="font-size: 10px;" title="Phone Restriction Enabled">
                                 <i class="bi bi-phone-vibrate me-1"></i> Monitored
